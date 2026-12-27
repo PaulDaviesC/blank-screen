@@ -1,3 +1,56 @@
-# blank-screen
+# Blank Screen
 
-A lightweight, offline Android home screen launcher. See the [technical design](docs/TECHNICAL_DESIGN.md) for architecture, mode behaviour, and the build plan.
+A lightweight, offline Android home screen launcher. Every app is plain monochrome text — no logos, icons, badges, or widgets. During scheduled focus hours the scrollable app list disappears, so opening an app means typing its name.
+
+Architecture, mode behaviour, and defaults are documented in [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md).
+
+## Requirements
+
+- Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)
+- JDK 17 or newer
+- Android SDK with platform 35 and build-tools 35.0.0
+
+Blank Screen requests **no runtime or dangerous permissions** and does not declare `android.permission.INTERNET`.
+
+## Build
+
+From the repository root:
+
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
+
+The debug APK is written to:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Install and sideload
+
+1. Enable **Install unknown apps** for the file manager or `adb` host you are using.
+2. Install the debug APK:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+3. Open **Blank Screen** from the current launcher (the sideload build includes `CATEGORY_LAUNCHER` so it can be started before it is the default home app).
+4. In Blank Screen, open **Settings** and tap **Set as Default Launcher**, or open the system home-app picker and choose Blank Screen.
+5. Press the system Home button and confirm Blank Screen as the default.
+
+To return to another launcher later, open the system home settings again and pick a different home app.
+
+## Using the launcher
+
+- **Normal Mode:** clock, date, pinned favourites, Phone and Camera shortcuts, and an alphabetical plain-text app list. Long-press an app to pin or unpin it.
+- **Focus Mode:** the app list is hidden. Search results appear only after the configured number of characters (default 2). Schedules and the manual Focus Mode toggle live in Settings.
+- **Home button / Back:** Home returns to the Blank Screen home surface. Back leaves Settings or the app list; Back on Home stays on the launcher.
+
+## Tests
+
+JVM unit tests cover the focus schedule engine (half-open windows, overnight wrap-around, overlaps, manual override, validation), diacritic-insensitive search, and DataStore JSON serialization with corruption fallback:
+
+```bash
+./gradlew testDebugUnitTest
+```
