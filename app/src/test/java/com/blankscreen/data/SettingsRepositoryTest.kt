@@ -40,19 +40,8 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun minSearchCharsAreClampedOnReadAndWrite() = runBlocking {
-        withRepository { repository ->
-            repository.setMinSearchCharsInFocus(99)
-            assertEquals(5, repository.settings.first().minSearchCharsInFocus)
-
-            repository.setMinSearchCharsInFocus(0)
-            assertEquals(1, repository.settings.first().minSearchCharsInFocus)
-        }
-    }
-
-    @Test
-    fun storedOutOfRangeMinCharsAreClampedOnRead() = runBlocking {
-        val file = temporaryFolder.newFile("clamp.preferences_pb")
+    fun legacyStoredSearchThresholdIsIgnored() = runBlocking {
+        val file = temporaryFolder.newFile("legacy-search.preferences_pb")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = PreferenceDataStoreFactory.create(
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
@@ -60,9 +49,24 @@ class SettingsRepositoryTest {
             produceFile = { file },
         )
         try {
-            store.edit { it[SettingsRepository.MIN_SEARCH_CHARS] = 42 }
+            store.edit { it[SettingsRepository.MIN_SEARCH_CHARS] = 5 }
             val repository = SettingsRepository(store)
-            assertEquals(5, repository.settings.first().minSearchCharsInFocus)
+            repository.settings.first()
+            assertEquals(
+                emptyList<com.blankscreen.data.AppEntry>(),
+                com.blankscreen.domain.SearchFilter.filterFocusMode(
+                    listOf(com.blankscreen.data.AppEntry("c/.C", "c", "Camera")),
+                    "c",
+                ),
+            )
+            store.edit { it[SettingsRepository.MIN_SEARCH_CHARS] = 1 }
+            assertEquals(
+                listOf("Camera"),
+                com.blankscreen.domain.SearchFilter.filterFocusMode(
+                    listOf(com.blankscreen.data.AppEntry("c/.C", "c", "Camera")),
+                    "ca",
+                ).map { it.label },
+            )
         } finally {
             scope.cancel()
         }
@@ -83,7 +87,6 @@ class SettingsRepositoryTest {
             val settings = repository.settings.first()
             assertEquals(emptyList<FocusSchedule>(), settings.schedules)
             assertEquals(emptyList<String>(), settings.favoriteComponents)
-            assertEquals(LauncherSettings.DEFAULT_MIN_SEARCH_CHARS, settings.minSearchCharsInFocus)
             assertTrue(!settings.manualFocusOverride)
             assertTrue(!settings.hasPromptedDefaultHome)
             assertEquals(null, settings.fallbackLauncherComponent)

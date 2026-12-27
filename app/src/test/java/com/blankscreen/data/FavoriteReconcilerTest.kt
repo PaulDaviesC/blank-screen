@@ -39,6 +39,18 @@ class FavoriteReconcilerTest {
     }
 
     @Test
+    fun moveVisibleSkipsHiddenFavourites() {
+        val hidden = "com.hidden/.Hidden"
+        val moved = FavoriteReconciler.moveVisibleFavorite(
+            favorites = listOf(phone, hidden, camera),
+            componentName = phone,
+            delta = 1,
+            visibleComponents = setOf(phone, camera),
+        )
+        assertEquals(listOf(camera, hidden, phone), moved)
+    }
+
+    @Test
     fun selfPackageIsFilteredFromCatalog() {
         val apps = listOf(
             AppEntry("com.blankscreen/.MainActivity", "com.blankscreen", "Blank Screen"),

@@ -60,18 +60,19 @@ class SearchFilterTest {
     }
 
     @Test
-    fun focusModeMinCharsAreClamped() {
+    fun focusModeAlwaysRequiresTwoNormalizedCharacters() {
+        assertEquals(emptyList<AppEntry>(), SearchFilter.filterFocusMode(apps, "c"))
         assertEquals(
-            listOf("Camera"),
-            SearchFilter.filterFocusMode(apps, "cam", 0).map { it.label },
-        )
-        assertEquals(
-            emptyList<AppEntry>(),
-            SearchFilter.filterFocusMode(apps, "came", 9),
+            listOf("Cafe Notes", "Café", "Camera"),
+            SearchFilter.filterFocusMode(apps, "ca").map { it.label },
         )
         assertEquals(
             listOf("Camera"),
-            SearchFilter.filterFocusMode(apps, "camer", 5).map { it.label },
+            SearchFilter.filterFocusMode(apps, "cam", 1).map { it.label },
+        )
+        assertEquals(
+            listOf("Camera"),
+            SearchFilter.filterFocusMode(apps, "cam", 5).map { it.label },
         )
     }
 

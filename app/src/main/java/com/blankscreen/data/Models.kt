@@ -28,19 +28,24 @@ object DayOfWeekSerializer : KSerializer<DayOfWeek> {
 }
 
 @Serializable
+data class TimeWindow(
+    val startMinutes: Int,
+    val endMinutes: Int,
+)
+
+@Serializable
 data class FocusSchedule(
     val id: String,
     val name: String,
-    val daysOfWeek: Set<@Serializable(with = DayOfWeekSerializer::class) DayOfWeek>,
-    val startMinutes: Int,
-    val endMinutes: Int,
+    val dayWindows: Map<@Serializable(with = DayOfWeekSerializer::class) DayOfWeek, TimeWindow> = emptyMap(),
     val enabled: Boolean = true,
-)
+) {
+    val daysOfWeek: Set<DayOfWeek> get() = dayWindows.keys
+}
 
 data class LauncherSettings(
     val schedules: List<FocusSchedule> = emptyList(),
     val manualFocusOverride: Boolean = false,
-    val minSearchCharsInFocus: Int = DEFAULT_MIN_SEARCH_CHARS,
     val favoriteComponents: List<String> = emptyList(),
     val hideFavoritesInFocusMode: Boolean = false,
     val hasPromptedDefaultHome: Boolean = false,
@@ -48,10 +53,5 @@ data class LauncherSettings(
 ) {
     companion object {
         const val DEFAULT_MIN_SEARCH_CHARS = 2
-        const val MIN_SEARCH_CHARS_FLOOR = 1
-        const val MIN_SEARCH_CHARS_CEILING = 5
-
-        fun clampMinSearchChars(value: Int): Int =
-            value.coerceIn(MIN_SEARCH_CHARS_FLOOR, MIN_SEARCH_CHARS_CEILING)
     }
 }

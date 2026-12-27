@@ -64,6 +64,18 @@ class HomeRouterTest {
     }
 
     @Test
+    fun selfPackageFallbackNeverForwards() {
+        val route = HomeRouter.decide(
+            isFocusMode = false,
+            isHomeIntent = true,
+            fallbackLauncher = "com.blankscreen/.MainActivity",
+            isFirstLaunchRolePromptPending = false,
+            selfPackage = "com.blankscreen",
+        )
+        assertEquals(HomeRoute.ShowBlankScreen, route)
+    }
+
+    @Test
     fun firstLaunchRolePromptPendingShowsBlankScreen() {
         val route = HomeRouter.decide(
             isFocusMode = false,

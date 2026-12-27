@@ -39,18 +39,23 @@ class SettingsRepository(
         dataStore.edit { it[MANUAL_FOCUS] = enabled }
     }
 
-    suspend fun setMinSearchCharsInFocus(value: Int) {
-        dataStore.edit {
-            it[MIN_SEARCH_CHARS] = LauncherSettings.clampMinSearchChars(value)
-        }
-    }
-
     suspend fun setHideFavoritesInFocusMode(hide: Boolean) {
         dataStore.edit { it[HIDE_FAVORITES] = hide }
     }
 
     suspend fun setHasPromptedDefaultHome(prompted: Boolean) {
         dataStore.edit { it[HAS_PROMPTED_DEFAULT_HOME] = prompted }
+    }
+
+    suspend fun claimDefaultHomePrompt(): Boolean {
+        var claimed = false
+        dataStore.edit { prefs ->
+            if (prefs[HAS_PROMPTED_DEFAULT_HOME] != true) {
+                prefs[HAS_PROMPTED_DEFAULT_HOME] = true
+                claimed = true
+            }
+        }
+        return claimed
     }
 
     suspend fun setFallbackLauncherComponent(componentName: String?) {
@@ -92,9 +97,6 @@ class SettingsRepository(
         fun Preferences.toSettings(): LauncherSettings = LauncherSettings(
             schedules = SettingsJson.decodeSchedules(this[SCHEDULES_JSON]),
             manualFocusOverride = this[MANUAL_FOCUS] ?: false,
-            minSearchCharsInFocus = LauncherSettings.clampMinSearchChars(
-                this[MIN_SEARCH_CHARS] ?: LauncherSettings.DEFAULT_MIN_SEARCH_CHARS,
-            ),
             favoriteComponents = SettingsJson.decodeFavorites(this[FAVORITES_JSON]),
             hideFavoritesInFocusMode = this[HIDE_FAVORITES] ?: false,
             hasPromptedDefaultHome = this[HAS_PROMPTED_DEFAULT_HOME] ?: false,

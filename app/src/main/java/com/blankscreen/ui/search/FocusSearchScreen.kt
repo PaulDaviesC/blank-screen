@@ -55,7 +55,7 @@ fun FocusSearchScreen(
         )
         Spacer(Modifier.height(8.dp))
         val searchableLength = SearchFilter.normalize(state.query.trim()).count { it.isLetterOrDigit() }
-        if (searchableLength in 1 until state.settings.minSearchCharsInFocus) {
+        if (searchableLength in 1 until com.blankscreen.data.LauncherSettings.DEFAULT_MIN_SEARCH_CHARS) {
             Text(
                 text = "Keep typing",
                 color = BlankMuted,

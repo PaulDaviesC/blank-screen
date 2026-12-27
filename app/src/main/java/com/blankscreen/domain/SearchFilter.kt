@@ -39,9 +39,9 @@ object SearchFilter {
     fun filterFocusMode(
         apps: List<AppEntry>,
         query: String,
-        minSearchCharsInFocus: Int,
+        minSearchCharsInFocus: Int = LauncherSettings.DEFAULT_MIN_SEARCH_CHARS,
     ): List<AppEntry> {
-        val minChars = LauncherSettings.clampMinSearchChars(minSearchCharsInFocus)
+        val minChars = LauncherSettings.DEFAULT_MIN_SEARCH_CHARS
         val normalizedQuery = normalize(query.trim())
         val searchableLength = normalizedQuery.count { it.isLetterOrDigit() }
         if (normalizedQuery.isEmpty() || searchableLength < minChars) {

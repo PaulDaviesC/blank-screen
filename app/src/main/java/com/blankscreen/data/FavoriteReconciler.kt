@@ -27,4 +27,25 @@ object FavoriteReconciler {
         val byComponent = availableApps.associateBy { it.componentName }
         return favorites.distinct().mapNotNull { byComponent[it] }
     }
+
+    fun moveVisibleFavorite(
+        favorites: List<String>,
+        componentName: String,
+        delta: Int,
+        visibleComponents: Set<String>,
+    ): List<String> {
+        val visible = favorites.filter { it in visibleComponents }
+        val visibleIndex = visible.indexOf(componentName)
+        if (visibleIndex < 0) return favorites
+        val targetVisible = (visibleIndex + delta).coerceIn(0, visible.lastIndex)
+        if (targetVisible == visibleIndex) return favorites
+        val swapWith = visible[targetVisible]
+        val mutable = favorites.toMutableList()
+        val from = mutable.indexOf(componentName)
+        val to = mutable.indexOf(swapWith)
+        if (from < 0 || to < 0) return favorites
+        mutable[from] = swapWith
+        mutable[to] = componentName
+        return mutable
+    }
 }

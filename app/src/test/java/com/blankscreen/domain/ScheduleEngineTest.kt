@@ -1,6 +1,7 @@
 package com.blankscreen.domain
 
 import com.blankscreen.data.FocusSchedule
+import com.blankscreen.data.TimeWindow
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDateTime
@@ -35,14 +36,12 @@ class ScheduleEngineTest {
     @Test
     fun scheduleIsInactiveOnDaysOutsideSet() {
         val schedule = weekdayHours()
-        // 2026-12-27 is a Sunday
         assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 27, 12, 0)))
     }
 
     @Test
     fun overnightLateNightMatchesToday() {
         val schedule = overnight()
-        // Monday 22:00 starts the Monday overnight window
         assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 22, 0)))
         assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 23, 30)))
         assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 21, 59)))
@@ -51,7 +50,6 @@ class ScheduleEngineTest {
     @Test
     fun overnightEarlyMorningUsesPreviousDay() {
         val schedule = overnight()
-        // Tuesday 06:30 is carryover from Monday
         assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 29, 6, 30)))
         assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 29, 0, 0)))
         assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 29, 7, 0)))
@@ -60,9 +58,8 @@ class ScheduleEngineTest {
     @Test
     fun sundayNightCarriesIntoMondayMorning() {
         val schedule = overnight().copy(
-            daysOfWeek = setOf(DayOfWeek.SUNDAY),
+            dayWindows = mapOf(DayOfWeek.SUNDAY to TimeWindow(22 * 60, 7 * 60)),
         )
-        // 2026-12-27 is Sunday; 2026-12-28 is Monday
         assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 27, 22, 0)))
         assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 6, 30)))
         assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 7, 0)))
@@ -71,23 +68,56 @@ class ScheduleEngineTest {
 
     @Test
     fun overnightDoesNotCarryOverWhenPreviousDayIsNotSelected() {
-        val schedule = overnight().copy(daysOfWeek = setOf(DayOfWeek.MONDAY))
-        // Tuesday morning would require Monday, which is selected — still active
+        val schedule = overnight().copy(
+            dayWindows = mapOf(DayOfWeek.MONDAY to TimeWindow(22 * 60, 7 * 60)),
+        )
         assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 29, 6, 0)))
-        // Monday morning would require Sunday, which is not selected
         assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 6, 0)))
-        // Sunday night is not selected
         assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 27, 23, 0)))
+    }
+
+    @Test
+    fun differentHoursOnMondayAndTuesday() {
+        val schedule = FocusSchedule(
+            id = "split",
+            name = "Split",
+            dayWindows = mapOf(
+                DayOfWeek.MONDAY to TimeWindow(9 * 60, 17 * 60),
+                DayOfWeek.TUESDAY to TimeWindow(10 * 60, 18 * 60),
+            ),
+        )
+        assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 9, 30)))
+        assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 29, 9, 30)))
+        assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 29, 10, 0)))
+        assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 17, 0)))
+        assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 29, 17, 30)))
+    }
+
+    @Test
+    fun sundayOvernightCarryOverDoesNotUseMondayHours() {
+        val schedule = FocusSchedule(
+            id = "mixed",
+            name = "Mixed",
+            dayWindows = mapOf(
+                DayOfWeek.SUNDAY to TimeWindow(22 * 60, 7 * 60),
+                DayOfWeek.MONDAY to TimeWindow(9 * 60, 17 * 60),
+            ),
+        )
+        assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 6, 30)))
+        assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 8, 0)))
+        assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 9, 0)))
     }
 
     @Test
     fun disabledEmptyDaysAndEqualTimesAreInactive() {
         val clock = clockAt(2026, 12, 28, 12, 0)
         assertFalse(ScheduleEngine.isScheduleActive(weekdayHours().copy(enabled = false), clock))
-        assertFalse(ScheduleEngine.isScheduleActive(weekdayHours().copy(daysOfWeek = emptySet()), clock))
+        assertFalse(ScheduleEngine.isScheduleActive(weekdayHours().copy(dayWindows = emptyMap()), clock))
         assertFalse(
             ScheduleEngine.isScheduleActive(
-                weekdayHours().copy(startMinutes = 12 * 60, endMinutes = 12 * 60),
+                weekdayHours().copy(
+                    dayWindows = mapOf(DayOfWeek.MONDAY to TimeWindow(12 * 60, 12 * 60)),
+                ),
                 clock,
             ),
         )
@@ -96,7 +126,11 @@ class ScheduleEngineTest {
     @Test
     fun overlappingSchedulesKeepSettingsListOrder() {
         val first = weekdayHours().copy(id = "a", name = "Morning")
-        val second = weekdayHours().copy(id = "b", name = "Work", startMinutes = 10 * 60)
+        val second = weekdayHours().copy(
+            id = "b",
+            name = "Work",
+            dayWindows = ScheduleEngine.uniformWindows(weekdayHours().daysOfWeek, 10 * 60, 18 * 60),
+        )
         val clock = clockAt(2026, 12, 28, 11, 0)
         val active = ScheduleEngine.activeSchedules(listOf(first, second), clock)
         assertEquals(listOf("Morning", "Work"), active.map { it.name })
@@ -136,10 +170,12 @@ class ScheduleEngineTest {
 
     @Test
     fun validationRejectsEmptyDaysAndEqualTimes() {
-        val emptyDays = ScheduleEngine.validate(weekdayHours().copy(daysOfWeek = emptySet()))
+        val emptyDays = ScheduleEngine.validate(weekdayHours().copy(dayWindows = emptyMap()))
         assertTrue(emptyDays is ScheduleValidation.Invalid)
 
-        val equal = ScheduleEngine.validate(weekdayHours().copy(startMinutes = 600, endMinutes = 600))
+        val equal = ScheduleEngine.validate(
+            weekdayHours().copy(dayWindows = mapOf(DayOfWeek.MONDAY to TimeWindow(600, 600))),
+        )
         assertTrue(equal is ScheduleValidation.Invalid)
     }
 
@@ -150,7 +186,7 @@ class ScheduleEngineTest {
         assertEquals("Focus", (result as ScheduleValidation.Valid).schedule.name)
     }
 
-    private fun weekdayHours() = FocusSchedule(
+    private fun weekdayHours() = ScheduleEngine.newSchedule(
         id = "work",
         name = "Working Hours",
         daysOfWeek = setOf(
@@ -162,10 +198,9 @@ class ScheduleEngineTest {
         ),
         startMinutes = 9 * 60,
         endMinutes = 18 * 60,
-        enabled = true,
     )
 
-    private fun overnight() = FocusSchedule(
+    private fun overnight() = ScheduleEngine.newSchedule(
         id = "night",
         name = "Night",
         daysOfWeek = setOf(
@@ -177,7 +212,6 @@ class ScheduleEngineTest {
         ),
         startMinutes = 22 * 60,
         endMinutes = 7 * 60,
-        enabled = true,
     )
 
     private fun clockAt(

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -110,9 +111,7 @@ class LauncherViewModel @JvmOverloads constructor(
             isReady = data.status.ready && data.loaded,
             screen = screen.value,
             apps = data.apps,
-            settings = data.settings.copy(
-                minSearchCharsInFocus = LauncherSettings.DEFAULT_MIN_SEARCH_CHARS,
-            ),
+            settings = data.settings,
             favorites = favorites,
             query = query.value,
             visibleApps = visibleApps,
@@ -144,6 +143,10 @@ class LauncherViewModel @JvmOverloads constructor(
                 persist {
                     settingsRepository.updateFavorites { current ->
                         FavoriteReconciler.pruneUninstalledPackage(current, packageName)
+                    }
+                    val fallback = settingsRepository.settings.first().fallbackLauncherComponent
+                    if (FavoriteReconciler.packageNameOf(fallback.orEmpty()) == packageName) {
+                        settingsRepository.setFallbackLauncherComponent(null)
                     }
                 }
             }
@@ -259,17 +262,23 @@ class LauncherViewModel @JvmOverloads constructor(
 
     fun moveFavorite(componentName: String, delta: Int) {
         persist {
+            val visible = uiState.value.apps.map { it.componentName }.toSet()
             settingsRepository.updateFavorites { current ->
-                val mutable = current.toMutableList()
-                val index = mutable.indexOf(componentName)
-                if (index < 0) return@updateFavorites current
-                val target = (index + delta).coerceIn(0, mutable.lastIndex)
-                if (target == index) return@updateFavorites current
-                mutable.removeAt(index)
-                mutable.add(target, componentName)
-                mutable
+                FavoriteReconciler.moveVisibleFavorite(current, componentName, delta, visible)
             }
         }
+    }
+
+    fun refreshShortcuts() {
+        shortcutNonce.value = shortcutNonce.value + 1
+    }
+
+    fun reportStatus(message: String) {
+        statusMessage.value = message
+    }
+
+    fun reportEditorError(message: String) {
+        editorError.value = message
     }
 
     fun setManualFocusOverride(enabled: Boolean) {

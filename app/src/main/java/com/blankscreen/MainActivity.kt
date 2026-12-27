@@ -20,18 +20,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withResumed
+import com.blankscreen.data.LauncherSettings
 import com.blankscreen.data.SettingsRepository
 import com.blankscreen.domain.DefaultHomePrompt
+import com.blankscreen.domain.FallbackLauncherResolver
 import com.blankscreen.domain.HomeRoute
 import com.blankscreen.domain.HomeRouter
 import com.blankscreen.domain.ScheduleEngine
+import com.blankscreen.domain.ShortcutIntents
 import com.blankscreen.domain.SystemZoneClock
 import com.blankscreen.ui.BlankScreenRoot
+import com.blankscreen.ui.LauncherScreen
 import com.blankscreen.ui.LauncherViewModel
 import com.blankscreen.ui.theme.BlankBlack
 import com.blankscreen.ui.theme.BlankScreenTheme
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -43,6 +53,13 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var homeRoleLauncher: ActivityResultLauncher<Intent>
     private var showLauncherUi by mutableStateOf(true)
+    private var routingJob: Job? = null
+    private var pendingFirstLaunchPrompt = false
+    private var openedAsHome = false
+    private var restoredFromConfig = false
+    private var cachedSettings: LauncherSettings? = null
+    private var lastFocusMode: Boolean? = null
+    private var manualRoleRequest = false
 
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -57,14 +74,21 @@ class MainActivity : ComponentActivity() {
         homeRoleLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult(),
         ) {
-            // The automatic prompt is one-shot; cancel or deny must not nag again.
+            viewModel.refreshShortcuts()
+            if (manualRoleRequest && !ShortcutIntents.isDefaultHome(this)) {
+                openHomeSettingsOrReport()
+            }
+            manualRoleRequest = false
         }
         val black = BlankBlack.toArgb()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(black),
             navigationBarStyle = SystemBarStyle.dark(black),
         )
-        showLauncherUi = !intent.hasCategory(Intent.CATEGORY_HOME)
+        restoredFromConfig = savedInstanceState != null
+        openedAsHome = savedInstanceState?.getBoolean(STATE_OPENED_AS_HOME)
+            ?: intent.hasCategory(Intent.CATEGORY_HOME)
+        showLauncherUi = restoredFromConfig || !openedAsHome
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             BlankScreenTheme {
@@ -76,13 +100,42 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        handleLaunch(intent, promptIfNeeded = true)
+        lifecycleScope.launch {
+            settingsRepository.settings.collect { cachedSettings = it }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.uiState.collect { state ->
+                    val previous = lastFocusMode
+                    lastFocusMode = state.isFocusMode
+                    if (previous == true &&
+                        !state.isFocusMode &&
+                        openedAsHome &&
+                        state.screen == LauncherScreen.Home
+                    ) {
+                        handleLaunch(intent, promptIfNeeded = false)
+                    }
+                }
+            }
+        }
+        if (!restoredFromConfig) {
+            handleLaunch(intent, promptIfNeeded = true)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_OPENED_AS_HOME, openedAsHome)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        openedAsHome = intent.hasCategory(Intent.CATEGORY_HOME)
         viewModel.resetToHome()
+        if (openedAsHome && !cachedSettings?.fallbackLauncherComponent.isNullOrBlank()) {
+            showLauncherUi = false
+        }
         handleLaunch(intent, promptIfNeeded = false)
     }
 
@@ -90,6 +143,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         registerTimeReceiver()
         viewModel.onResume()
+        viewModel.refreshShortcuts()
+        if (openedAsHome &&
+            viewModel.uiState.value.screen == LauncherScreen.Home &&
+            !viewModel.uiState.value.isFocusMode
+        ) {
+            handleLaunch(intent, promptIfNeeded = false)
+        }
     }
 
     override fun onPause() {
@@ -104,21 +164,66 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun handleLaunch(intent: Intent, promptIfNeeded: Boolean) {
+    fun requestDefaultLauncher() {
         lifecycleScope.launch {
-            val settings = settingsRepository.settings.first()
-            val promptPending = promptIfNeeded && maybePromptDefaultHome(settings.hasPromptedDefaultHome)
+            try {
+                settingsRepository.setHasPromptedDefaultHome(true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IOException) {
+                // Continue; the system screen can still open.
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = getSystemService(RoleManager::class.java)
+                if (roleManager != null &&
+                    DefaultHomePrompt.shouldRequestRoleFromSettings(
+                        sdkInt = Build.VERSION.SDK_INT,
+                        roleAvailable = roleManager.isRoleAvailable(RoleManager.ROLE_HOME),
+                        roleHeld = roleManager.isRoleHeld(RoleManager.ROLE_HOME),
+                    )
+                ) {
+                    try {
+                        manualRoleRequest = true
+                        homeRoleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                        return@launch
+                    } catch (_: ActivityNotFoundException) {
+                        manualRoleRequest = false
+                    }
+                }
+            }
+            openHomeSettingsOrReport()
+        }
+    }
+
+    private fun handleLaunch(intent: Intent, promptIfNeeded: Boolean) {
+        if (promptIfNeeded) pendingFirstLaunchPrompt = true
+        routingJob?.cancel()
+        val job = lifecycleScope.launch {
+            val settings = try {
+                settingsRepository.settings.first()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IOException) {
+                LauncherSettings()
+            }
+            cachedSettings = settings
+            val promptPending = pendingFirstLaunchPrompt && maybePromptDefaultHome(settings)
+            if (promptPending) pendingFirstLaunchPrompt = false
+            if (routingJob !== coroutineContext[Job]) return@launch
             val focus = ScheduleEngine.evaluate(
                 schedules = settings.schedules,
                 manualFocusOverride = settings.manualFocusOverride,
                 clock = clock,
             )
+            val fallback = validatedFallback(settings.fallbackLauncherComponent)
             val decision = HomeRouter.decide(
                 isFocusMode = focus.isFocusMode,
                 isHomeIntent = intent.hasCategory(Intent.CATEGORY_HOME),
-                fallbackLauncher = settings.fallbackLauncherComponent,
+                fallbackLauncher = fallback,
                 isFirstLaunchRolePromptPending = promptPending,
+                selfPackage = packageName,
             )
+            if (routingJob !== coroutineContext[Job]) return@launch
             when (decision) {
                 HomeRoute.ShowBlankScreen -> showLauncherUi = true
                 is HomeRoute.ForwardToLauncher -> {
@@ -130,29 +235,48 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        routingJob = job
     }
 
-    private suspend fun maybePromptDefaultHome(hasPromptedDefaultHome: Boolean): Boolean {
+    private suspend fun maybePromptDefaultHome(settings: LauncherSettings): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         val roleManager = getSystemService(RoleManager::class.java) ?: return false
         val shouldPrompt = DefaultHomePrompt.shouldPromptAutomatically(
             sdkInt = Build.VERSION.SDK_INT,
-            hasPromptedDefaultHome = hasPromptedDefaultHome,
+            hasPromptedDefaultHome = settings.hasPromptedDefaultHome,
             roleAvailable = roleManager.isRoleAvailable(RoleManager.ROLE_HOME),
             roleHeld = roleManager.isRoleHeld(RoleManager.ROLE_HOME),
         )
         if (!shouldPrompt) return false
-        settingsRepository.setHasPromptedDefaultHome(true)
-        try {
-            homeRoleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
-        } catch (_: ActivityNotFoundException) {
-            // Keep the one-shot flag so a missing handler cannot loop the prompt.
+        return try {
+            lifecycle.withResumed { }
+            val claimed = settingsRepository.claimDefaultHomePrompt()
+            if (!claimed) return false
+            try {
+                homeRoleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+            } catch (_: ActivityNotFoundException) {
+                // Keep the one-shot flag so a missing handler cannot loop the prompt.
+            }
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            false
         }
-        return true
+    }
+
+    private fun validatedFallback(componentName: String?): String? {
+        val component = componentName?.trim().orEmpty()
+        if (component.isEmpty()) return null
+        val packageName = component.substringBefore('/', missingDelimiterValue = "")
+        if (packageName == this.packageName) return null
+        val eligible = FallbackLauncherResolver.query(this)
+        return if (eligible.any { it.componentName == component }) component else null
     }
 
     private fun launchFallback(componentName: String): Boolean {
         val component = ComponentName.unflattenFromString(componentName) ?: return false
+        if (component.packageName == packageName) return false
         val launch = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_HOME)
             .setComponent(component)
@@ -164,6 +288,12 @@ class MainActivity : ComponentActivity() {
             false
         } catch (_: SecurityException) {
             false
+        }
+    }
+
+    private fun openHomeSettingsOrReport() {
+        if (!ShortcutIntents.startSafe(this, ShortcutIntents.homeSettingsIntent())) {
+            viewModel.reportStatus("Could not open Home settings")
         }
     }
 
@@ -188,5 +318,9 @@ class MainActivity : ComponentActivity() {
         if (!timeReceiverRegistered) return
         unregisterReceiver(timeReceiver)
         timeReceiverRegistered = false
+    }
+
+    companion object {
+        private const val STATE_OPENED_AS_HOME = "opened_as_home"
     }
 }

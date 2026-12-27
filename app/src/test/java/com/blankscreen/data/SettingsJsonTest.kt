@@ -1,5 +1,6 @@
 package com.blankscreen.data
 
+import com.blankscreen.domain.ScheduleEngine
 import java.time.DayOfWeek
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -10,15 +11,14 @@ class SettingsJsonTest {
     @Test
     fun schedulesRoundTripThroughJson() {
         val schedules = listOf(
-            FocusSchedule(
+            ScheduleEngine.newSchedule(
                 id = "1",
                 name = "Working Hours",
                 daysOfWeek = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
                 startMinutes = 540,
                 endMinutes = 1080,
-                enabled = true,
             ),
-            FocusSchedule(
+            ScheduleEngine.newSchedule(
                 id = "2",
                 name = "Night",
                 daysOfWeek = setOf(DayOfWeek.SATURDAY),
@@ -50,6 +50,17 @@ class SettingsJsonTest {
     }
 
     @Test
+    fun legacyDaysAndSharedHoursMigrateToDayWindows() {
+        val raw = """
+            [{"id":"legacy","name":"Work","daysOfWeek":["MONDAY","FRIDAY"],"startMinutes":540,"endMinutes":1080,"enabled":true}]
+        """.trimIndent()
+        val decoded = SettingsJson.decodeSchedules(raw).single()
+        assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY), decoded.dayWindows.keys)
+        assertEquals(TimeWindow(540, 1080), decoded.dayWindows[DayOfWeek.MONDAY])
+        assertEquals(TimeWindow(540, 1080), decoded.dayWindows[DayOfWeek.FRIDAY])
+    }
+
+    @Test
     fun corruptSchedulesFallBackToEmptyList() {
         assertEquals(emptyList<FocusSchedule>(), SettingsJson.decodeSchedules("{not-json"))
         assertEquals(emptyList<FocusSchedule>(), SettingsJson.decodeSchedules("{\"oops\":true}"))
@@ -65,13 +76,9 @@ class SettingsJsonTest {
     }
 
     @Test
-    fun minSearchCharsAreClampedOnReadAndWriteBounds() {
-        assertEquals(1, LauncherSettings.clampMinSearchChars(0))
-        assertEquals(1, LauncherSettings.clampMinSearchChars(-4))
-        assertEquals(2, LauncherSettings.clampMinSearchChars(2))
-        assertEquals(5, LauncherSettings.clampMinSearchChars(5))
-        assertEquals(5, LauncherSettings.clampMinSearchChars(99))
-        assertTrue(LauncherSettings.DEFAULT_MIN_SEARCH_CHARS in 1..5)
+    fun focusSearchMinimumStaysFixedAtTwo() {
+        assertEquals(2, LauncherSettings.DEFAULT_MIN_SEARCH_CHARS)
+        assertTrue(LauncherSettings.DEFAULT_MIN_SEARCH_CHARS == 2)
     }
 
     @Test

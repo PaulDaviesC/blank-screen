@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,16 +50,16 @@ val CardFill = Color(0xFF121212)
 val CardBorder = Color(0xFF262626)
 val Hairline = Color(0xFF222222)
 val ToggleOffTrack = Color(0xFF1A1A1A)
-val ToggleOffBorder = Color(0xFF555555)
+val ToggleOffBorder = Color(0xFF767676)
 val ToggleOffThumb = Color(0xFF888888)
 val ChipFill = Color(0xFF1A1A1A)
-val ChipBorder = Color(0xFF333333)
+val ChipBorder = Color(0xFF767676)
 val InputFill = Color(0xFF0B0B0B)
-val InputBorder = Color(0xFF333333)
+val InputBorder = Color(0xFF767676)
 val SectionHeader = Color(0xFF9A9A9A)
 val SelectedBorder = Color(0xFFD0D0D0)
-val InactivePillBorder = Color(0xFF2A2A2A)
-val OutlinedButtonBorder = Color(0xFF3A3A3A)
+val InactivePillBorder = Color(0xFF767676)
+val OutlinedButtonBorder = Color(0xFF767676)
 
 @Composable
 fun StickyScreenHeader(
@@ -73,15 +75,16 @@ fun StickyScreenHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, color = BlankWhite, fontSize = 22.sp)
-            Text(
-                text = "Back",
-                color = BlankWhite,
-                fontSize = 15.sp,
+            Box(
                 modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .border(1.dp, OutlinedButtonBorder, RoundedCornerShape(10.dp))
                     .plainClickable(onClickLabel = "Back", onClick = onBack)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Back", color = BlankWhite, fontSize = 15.sp)
+            }
         }
         Box(
             modifier = Modifier
@@ -131,17 +134,9 @@ fun HairlineDivider() {
 @Composable
 fun MonoToggle(
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
 ) {
     Box(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .semantics { role = Role.Switch }
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            ),
+        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -170,25 +165,33 @@ fun MonoToggle(
 fun ActionChip(
     label: String,
     enabled: Boolean = true,
+    contentDescription: String = label,
     onClick: () -> Unit,
 ) {
-    Text(
-        text = label,
-        color = if (enabled) BlankWhite else BlankDim,
-        fontSize = 13.sp,
+    val interaction = remember { MutableInteractionSource() }
+    Box(
         modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(ChipFill)
             .border(1.dp, ChipBorder, RoundedCornerShape(10.dp))
-            .then(
-                if (enabled) {
-                    Modifier.plainClickable(onClickLabel = label, onClick = onClick)
-                } else {
-                    Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                },
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
             )
             .padding(horizontal = 12.dp, vertical = 8.dp),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (enabled) BlankWhite else BlankDim,
+            fontSize = 13.sp,
+        )
+    }
 }
 
 @Composable
@@ -299,12 +302,17 @@ fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, color = BlankWhite, fontSize = 16.sp, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
-        MonoToggle(checked = checked, onCheckedChange = onCheckedChange)
+        MonoToggle(checked = checked)
     }
 }
