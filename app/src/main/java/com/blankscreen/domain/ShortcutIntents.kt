@@ -24,6 +24,16 @@ object ShortcutIntents {
 
     fun homeSettingsIntent(): Intent = Intent(Settings.ACTION_HOME_SETTINGS)
 
+    fun isDefaultHome(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager?.isRoleHeld(RoleManager.ROLE_HOME) == true) return true
+        }
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = home.resolveActivity(context.packageManager) ?: return false
+        return resolved.packageName == context.packageName
+    }
+
     fun defaultLauncherIntent(context: Context): Intent {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = context.getSystemService(RoleManager::class.java)

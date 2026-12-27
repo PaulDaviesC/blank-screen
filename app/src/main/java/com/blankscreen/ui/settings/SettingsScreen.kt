@@ -1,5 +1,6 @@
 package com.blankscreen.ui.settings
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,7 +31,17 @@ import com.blankscreen.domain.ShortcutIntents
 import com.blankscreen.ui.LauncherUiState
 import com.blankscreen.ui.LauncherViewModel
 import com.blankscreen.ui.TimeFormat
-import com.blankscreen.ui.components.SyncedQueryField
+import com.blankscreen.ui.components.ActionChip
+import com.blankscreen.ui.components.BorderedTextField
+import com.blankscreen.ui.components.HairlineDivider
+import com.blankscreen.ui.components.MonoToggle
+import com.blankscreen.ui.components.OutlinedMonoButton
+import com.blankscreen.ui.components.PrimaryMonoButton
+import com.blankscreen.ui.components.SelectedBorder
+import com.blankscreen.ui.components.SelectionPill
+import com.blankscreen.ui.components.SettingsSection
+import com.blankscreen.ui.components.StickyScreenHeader
+import com.blankscreen.ui.components.ToggleRow
 import com.blankscreen.ui.components.plainClickable
 import com.blankscreen.ui.theme.BlankDim
 import com.blankscreen.ui.theme.BlankMuted
@@ -51,208 +63,174 @@ fun SettingsScreen(
     }
     var pickerQuery by remember { mutableStateOf("") }
     val homeLaunchers = remember(context) { FallbackLauncherResolver.query(context) }
+    val alreadyDefault = remember(context) { ShortcutIntents.isDefaultHome(context) }
     val pickerApps = if (state.isFocusMode) {
         SearchFilter.filterFocusMode(
             apps = state.apps,
             query = pickerQuery,
-            minSearchCharsInFocus = state.settings.minSearchCharsInFocus,
+            minSearchCharsInFocus = LauncherSettings.DEFAULT_MIN_SEARCH_CHARS,
         )
     } else {
         SearchFilter.filterNormalMode(state.apps, pickerQuery)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp, vertical = 20.dp),
-    ) {
-        Text("Settings", color = BlankWhite, fontSize = 22.sp)
-        Spacer(Modifier.height(24.dp))
+    Column(modifier = Modifier.fillMaxSize()) {
+        StickyScreenHeader(title = "Settings", onBack = { viewModel.onBack() })
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            if (state.statusMessage != null) {
+                Text(state.statusMessage, color = BlankMuted, fontSize = 14.sp)
+            }
 
-        if (state.statusMessage != null) {
-            Text(state.statusMessage, color = BlankMuted, fontSize = 14.sp)
+            SettingsSection("Focus") {
+                ToggleRow(
+                    title = "Manual Focus Mode",
+                    checked = state.settings.manualFocusOverride,
+                    onCheckedChange = viewModel::setManualFocusOverride,
+                )
+                HairlineDivider()
+                ToggleRow(
+                    title = "Hide favourites in Focus Mode",
+                    checked = state.settings.hideFavoritesInFocusMode,
+                    onCheckedChange = viewModel::setHideFavoritesInFocusMode,
+                )
+            }
+
+            SettingsSection("Schedules") {
+                if (state.settings.schedules.isEmpty()) {
+                    Text(
+                        "No schedules",
+                        color = BlankMuted,
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+                state.settings.schedules.forEachIndexed { index, schedule ->
+                    if (index > 0) HairlineDivider()
+                    ScheduleRow(
+                        schedule = schedule,
+                        is24Hour = is24Hour,
+                        locale = locale,
+                        onToggle = { viewModel.toggleSchedule(schedule.id) },
+                        onEdit = { viewModel.startEditSchedule(schedule) },
+                        onDelete = { viewModel.deleteSchedule(schedule.id) },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedMonoButton("Add schedule") { viewModel.startAddSchedule() }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            SettingsSection("Favourites") {
+                if (favoriteApps.isEmpty()) {
+                    Text(
+                        text = "Pin an app below, or long-press it in the Normal Mode list.",
+                        color = BlankMuted,
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+                favoriteApps.forEachIndexed { index, app ->
+                    if (index > 0) HairlineDivider()
+                    Column(modifier = Modifier.padding(vertical = 10.dp)) {
+                        Text(app.label, color = BlankWhite, fontSize = 16.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ActionChip(
+                                label = "Up",
+                                enabled = index > 0,
+                                onClick = { viewModel.moveFavorite(app.componentName, -1) },
+                            )
+                            ActionChip(
+                                label = "Down",
+                                enabled = index < favoriteApps.lastIndex,
+                                onClick = { viewModel.moveFavorite(app.componentName, 1) },
+                            )
+                            ActionChip("Unpin") { viewModel.unpinFavorite(app.componentName) }
+                        }
+                    }
+                }
+                HairlineDivider()
+                Text(
+                    "Add favourite",
+                    color = BlankDim,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
+                )
+                BorderedTextField(
+                    value = pickerQuery,
+                    onValueChange = { pickerQuery = it },
+                    placeholder = if (state.isFocusMode) "Type an app name" else "Search apps",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (state.isFocusMode && pickerQuery.trim().isNotEmpty() && pickerApps.isEmpty()) {
+                    Text(
+                        "Keep typing",
+                        color = BlankMuted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                pickerApps.forEach { app ->
+                    val pinned = app.componentName in state.settings.favoriteComponents
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .plainClickable { viewModel.toggleFavorite(app.componentName) }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(app.label, color = BlankWhite, fontSize = 16.sp)
+                        SelectionPill(selected = pinned)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            SettingsSection("Home Launcher Outside Focus") {
+                Text(
+                    text = "When Focus Mode is off, Home can open another launcher. Open Blank Screen from that launcher's app list to reach Settings.",
+                    color = BlankDim,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                )
+                HomeLauncherChoice(
+                    label = "None (use Blank Screen)",
+                    selected = state.settings.fallbackLauncherComponent == null,
+                    onClick = { viewModel.setFallbackLauncherComponent(null) },
+                )
+                homeLaunchers.forEach { launcher ->
+                    HairlineDivider()
+                    HomeLauncherChoice(
+                        label = launcher.label,
+                        selected = state.settings.fallbackLauncherComponent == launcher.componentName,
+                        onClick = { viewModel.setFallbackLauncherComponent(launcher.componentName) },
+                    )
+                }
+                if (homeLaunchers.isEmpty()) {
+                    Text(
+                        text = "No other Home launchers found.",
+                        color = BlankMuted,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+            }
+
+            PrimaryMonoButton(
+                label = if (alreadyDefault) "Blank Screen is the default launcher" else "Set as Default Launcher",
+                outlined = alreadyDefault,
+            ) {
+                ShortcutIntents.startSafe(context, ShortcutIntents.defaultLauncherIntent(context))
+            }
             Spacer(Modifier.height(12.dp))
         }
-
-        SectionLabel("Focus")
-        SettingRow(
-            title = "Manual Focus Mode",
-            value = if (state.settings.manualFocusOverride) "On" else "Off",
-            onClick = { viewModel.setManualFocusOverride(!state.settings.manualFocusOverride) },
-        )
-        SettingRow(
-            title = "Hide favourites in Focus Mode",
-            value = if (state.settings.hideFavoritesInFocusMode) "On" else "Off",
-            onClick = {
-                viewModel.setHideFavoritesInFocusMode(!state.settings.hideFavoritesInFocusMode)
-            },
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Search characters", color = BlankWhite, fontSize = 16.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Text(
-                    text = "–",
-                    color = BlankWhite,
-                    fontSize = 20.sp,
-                    modifier = Modifier.plainClickable {
-                        viewModel.setMinSearchCharsInFocus(state.settings.minSearchCharsInFocus - 1)
-                    },
-                )
-                Text(
-                    text = state.settings.minSearchCharsInFocus.toString(),
-                    color = BlankWhite,
-                    fontSize = 16.sp,
-                )
-                Text(
-                    text = "+",
-                    color = BlankWhite,
-                    fontSize = 20.sp,
-                    modifier = Modifier.plainClickable {
-                        viewModel.setMinSearchCharsInFocus(state.settings.minSearchCharsInFocus + 1)
-                    },
-                )
-            }
-        }
-        Text(
-            text = "Focus Mode search waits until this many characters are typed (${LauncherSettings.MIN_SEARCH_CHARS_FLOOR}–${LauncherSettings.MIN_SEARCH_CHARS_CEILING}).",
-            color = BlankDim,
-            fontSize = 13.sp,
-        )
-
-        Spacer(Modifier.height(28.dp))
-        SectionLabel("Schedules")
-        if (state.settings.schedules.isEmpty()) {
-            Text("No schedules", color = BlankMuted, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
-        }
-        state.settings.schedules.forEach { schedule ->
-            ScheduleRow(
-                schedule = schedule,
-                is24Hour = is24Hour,
-                locale = locale,
-                onToggle = { viewModel.toggleSchedule(schedule.id) },
-                onEdit = { viewModel.startEditSchedule(schedule) },
-                onDelete = { viewModel.deleteSchedule(schedule.id) },
-            )
-        }
-        Text(
-            text = "Add schedule",
-            color = BlankWhite,
-            fontSize = 16.sp,
-            modifier = Modifier
-                .plainClickable { viewModel.startAddSchedule() }
-                .padding(vertical = 12.dp),
-        )
-
-        Spacer(Modifier.height(20.dp))
-        SectionLabel("Favourites")
-        if (favoriteApps.isEmpty()) {
-            Text(
-                text = "Pin an app below, or long-press it in the Normal Mode list.",
-                color = BlankMuted,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-        }
-        favoriteApps.forEach { app ->
-            Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                Text(app.label, color = BlankWhite, fontSize = 16.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text(
-                        text = "Up",
-                        color = BlankMuted,
-                        fontSize = 14.sp,
-                        modifier = Modifier.plainClickable { viewModel.moveFavorite(app.componentName, -1) },
-                    )
-                    Text(
-                        text = "Down",
-                        color = BlankMuted,
-                        fontSize = 14.sp,
-                        modifier = Modifier.plainClickable { viewModel.moveFavorite(app.componentName, 1) },
-                    )
-                    Text(
-                        text = "Unpin",
-                        color = BlankMuted,
-                        fontSize = 14.sp,
-                        modifier = Modifier.plainClickable { viewModel.unpinFavorite(app.componentName) },
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        Text("Add favourite", color = BlankDim, fontSize = 13.sp)
-        SyncedQueryField(
-            query = pickerQuery,
-            resetNonce = 0,
-            placeholder = if (state.isFocusMode) "Type an app name" else "Search apps",
-            fontSize = 16.sp,
-            onQueryChange = { pickerQuery = it },
-        )
-        if (state.isFocusMode && pickerQuery.trim().isNotEmpty() && pickerApps.isEmpty()) {
-            Text("Keep typing", color = BlankMuted, fontSize = 13.sp)
-        }
-        pickerApps.forEach { app ->
-            val pinned = app.componentName in state.settings.favoriteComponents
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .plainClickable { viewModel.toggleFavorite(app.componentName) }
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(app.label, color = BlankWhite, fontSize = 16.sp)
-                Text(if (pinned) "Unpin" else "Pin", color = BlankMuted, fontSize = 14.sp)
-            }
-        }
-
-        Spacer(Modifier.height(28.dp))
-        SectionLabel("Home Launcher Outside Focus")
-        Text(
-            text = "When Focus Mode is off, Home can open another launcher. Open Blank Screen from that launcher's app list to reach Settings.",
-            color = BlankDim,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
-        HomeLauncherChoice(
-            label = "None (use Blank Screen)",
-            selected = state.settings.fallbackLauncherComponent == null,
-            onClick = { viewModel.setFallbackLauncherComponent(null) },
-        )
-        homeLaunchers.forEach { launcher ->
-            HomeLauncherChoice(
-                label = launcher.label,
-                selected = state.settings.fallbackLauncherComponent == launcher.componentName,
-                onClick = { viewModel.setFallbackLauncherComponent(launcher.componentName) },
-            )
-        }
-        if (homeLaunchers.isEmpty()) {
-            Text(
-                text = "No other Home launchers found.",
-                color = BlankMuted,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-        }
-
-        Spacer(Modifier.height(28.dp))
-        Text(
-            text = "Set as Default Launcher",
-            color = BlankWhite,
-            fontSize = 16.sp,
-            modifier = Modifier
-                .plainClickable {
-                    ShortcutIntents.startSafe(context, ShortcutIntents.defaultLauncherIntent(context))
-                }
-                .padding(vertical = 12.dp),
-        )
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -265,40 +243,20 @@ private fun HomeLauncherChoice(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, SelectedBorder, RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                },
+            )
             .plainClickable(onClick)
-            .padding(vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = BlankWhite, fontSize = 16.sp)
-        Text(if (selected) "Selected" else "Select", color = BlankMuted, fontSize = 14.sp)
-    }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        color = BlankDim,
-        fontSize = 13.sp,
-        modifier = Modifier.padding(bottom = 8.dp),
-    )
-}
-
-@Composable
-private fun SettingRow(
-    title: String,
-    value: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .plainClickable(onClick)
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(title, color = BlankWhite, fontSize = 16.sp)
-        Text(value, color = BlankMuted, fontSize = 16.sp)
+        Text(label, color = BlankWhite, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        SelectionPill(selected = selected)
     }
 }
 
@@ -315,33 +273,20 @@ private fun ScheduleRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(schedule.name, color = BlankWhite, fontSize = 16.sp)
-            Text(
-                text = if (schedule.enabled) "On" else "Off",
-                color = BlankMuted,
-                fontSize = 16.sp,
-                modifier = Modifier.plainClickable(onToggle),
-            )
+            Text(schedule.name, color = BlankWhite, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            MonoToggle(checked = schedule.enabled, onCheckedChange = { onToggle() })
         }
         Text(
             text = "${daysLabel(schedule.daysOfWeek, locale)}  ${TimeFormat.minutesLabel(schedule.startMinutes, is24Hour, locale)}–${TimeFormat.minutesLabel(schedule.endMinutes, is24Hour, locale)}",
             color = BlankMuted,
             fontSize = 13.sp,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text(
-                text = "Edit",
-                color = BlankMuted,
-                fontSize = 14.sp,
-                modifier = Modifier.plainClickable(onEdit),
-            )
-            Text(
-                text = "Delete",
-                color = BlankMuted,
-                fontSize = 14.sp,
-                modifier = Modifier.plainClickable(onDelete),
-            )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("Edit", onClick = onEdit)
+            ActionChip("Delete", onClick = onDelete)
         }
     }
 }

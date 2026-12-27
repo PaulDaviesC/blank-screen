@@ -102,7 +102,7 @@ class LauncherViewModel @JvmOverloads constructor(
             focus.isFocusMode -> SearchFilter.filterFocusMode(
                 apps = data.apps,
                 query = query.value,
-                minSearchCharsInFocus = data.settings.minSearchCharsInFocus,
+                minSearchCharsInFocus = LauncherSettings.DEFAULT_MIN_SEARCH_CHARS,
             )
             else -> SearchFilter.filterNormalMode(data.apps, query.value)
         }
@@ -110,7 +110,9 @@ class LauncherViewModel @JvmOverloads constructor(
             isReady = data.status.ready && data.loaded,
             screen = screen.value,
             apps = data.apps,
-            settings = data.settings,
+            settings = data.settings.copy(
+                minSearchCharsInFocus = LauncherSettings.DEFAULT_MIN_SEARCH_CHARS,
+            ),
             favorites = favorites,
             query = query.value,
             visibleApps = visibleApps,
@@ -272,10 +274,6 @@ class LauncherViewModel @JvmOverloads constructor(
 
     fun setManualFocusOverride(enabled: Boolean) {
         persist { settingsRepository.setManualFocusOverride(enabled) }
-    }
-
-    fun setMinSearchCharsInFocus(value: Int) {
-        persist { settingsRepository.setMinSearchCharsInFocus(value) }
     }
 
     fun setHideFavoritesInFocusMode(hide: Boolean) {

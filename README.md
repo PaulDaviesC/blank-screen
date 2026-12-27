@@ -46,7 +46,7 @@ To return to another launcher later, open the system home settings again and pic
 ## Using the launcher
 
 - **Normal Mode:** clock, date, pinned favourites, Phone and Camera shortcuts, and an alphabetical plain-text app list. Long-press an app to pin or unpin it.
-- **Focus Mode:** the app list is hidden. Search results appear only after the configured number of characters (default 2). Schedules and the manual Focus Mode toggle live in Settings.
+- **Focus Mode:** the app list is hidden. Search results appear only after 2 characters are typed. Schedules and the manual Focus Mode toggle live in Settings.
 - **Favourites:** pin, unpin, and reorder from Settings, including during Focus Mode after the search threshold is met.
 - **Home button / Back:** Home returns to the Blank Screen home surface. Back leaves Settings or the app list; Back on Home stays on the launcher.
 - **Home Launcher Outside Focus:** In Settings, pick another installed Home app. When Focus Mode is off, pressing Home opens that launcher. Open Blank Screen from the other launcher's app list to reach Settings. Choose **None (use Blank Screen)** to keep Blank Screen on Home at all times.
