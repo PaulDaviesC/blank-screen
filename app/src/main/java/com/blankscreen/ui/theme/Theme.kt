@@ -13,7 +13,7 @@ import androidx.compose.material3.Typography
 val BlankBlack = Color(0xFF000000)
 val BlankWhite = Color(0xFFFFFFFF)
 val BlankMuted = Color(0xFFB3B3B3)
-val BlankDim = Color(0xFF6E6E6E)
+val BlankDim = Color(0xFF8A8A8A)
 
 private val ColorScheme = darkColorScheme(
     primary = BlankWhite,

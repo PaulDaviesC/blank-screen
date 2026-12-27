@@ -1,5 +1,7 @@
 package com.blankscreen.data
 
+import com.blankscreen.domain.ScheduleEngine
+import com.blankscreen.domain.ScheduleValidation
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -15,10 +17,20 @@ object SettingsJson {
 
     fun decodeSchedules(raw: String?): List<FocusSchedule> {
         if (raw.isNullOrBlank()) return emptyList()
-        return try {
+        val decoded = try {
             json.decodeFromString(ListSerializer(FocusSchedule.serializer()), raw)
         } catch (_: Exception) {
-            emptyList()
+            return emptyList()
+        }
+        val seenIds = mutableSetOf<String>()
+        return decoded.mapNotNull { schedule ->
+            if (schedule.id.isBlank() || !seenIds.add(schedule.id)) {
+                return@mapNotNull null
+            }
+            when (val result = ScheduleEngine.validate(schedule)) {
+                is ScheduleValidation.Valid -> result.schedule
+                is ScheduleValidation.Invalid -> null
+            }
         }
     }
 
@@ -27,10 +39,11 @@ object SettingsJson {
 
     fun decodeFavorites(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
-        return try {
+        val decoded = try {
             json.decodeFromString(ListSerializer(String.serializer()), raw)
         } catch (_: Exception) {
-            emptyList()
+            return emptyList()
         }
+        return decoded.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 }

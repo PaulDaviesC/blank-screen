@@ -2,6 +2,8 @@ package com.blankscreen.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,14 +12,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blankscreen.ui.LauncherUiState
@@ -31,6 +39,7 @@ import java.time.DayOfWeek
 import java.time.format.TextStyle as DayTextStyle
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScheduleEditorScreen(
     state: LauncherUiState,
@@ -71,9 +80,10 @@ fun ScheduleEditorScreen(
         Spacer(Modifier.height(12.dp))
         Text("Days", color = BlankDim, fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DayOfWeek.entries.forEach { day ->
                 val selected = day in draft.daysOfWeek
@@ -91,7 +101,7 @@ fun ScheduleEditorScreen(
         }
 
         Spacer(Modifier.height(20.dp))
-        TimeStepper(
+        TimeEditor(
             label = "Start",
             minutes = draft.startMinutes,
             is24Hour = is24Hour,
@@ -99,7 +109,7 @@ fun ScheduleEditorScreen(
             onChange = { viewModel.updateEditor(draft.copy(startMinutes = it)) },
         )
         Spacer(Modifier.height(12.dp))
-        TimeStepper(
+        TimeEditor(
             label = "End",
             minutes = draft.endMinutes,
             is24Hour = is24Hour,
@@ -115,10 +125,12 @@ fun ScheduleEditorScreen(
         Spacer(Modifier.height(28.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Text(
-                text = "Save",
-                color = BlankWhite,
+                text = if (state.editorSaving) "Saving" else "Save",
+                color = if (state.editorSaving) BlankDim else BlankWhite,
                 fontSize = 16.sp,
-                modifier = Modifier.plainClickable { viewModel.saveEditor() },
+                modifier = Modifier.plainClickable {
+                    if (!state.editorSaving) viewModel.saveEditor()
+                },
             )
             Text(
                 text = "Cancel",
@@ -131,45 +143,108 @@ fun ScheduleEditorScreen(
 }
 
 @Composable
-private fun TimeStepper(
+private fun TimeEditor(
     label: String,
     minutes: Int,
     is24Hour: Boolean,
     locale: Locale,
     onChange: (Int) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, color = BlankWhite, fontSize = 16.sp)
+    var editing by remember { mutableStateOf(false) }
+    val hour24 = minutes / 60
+    val minute = minutes % 60
+    val isPm = hour24 >= 12
+    val hour12 = when (val h = hour24 % 12) {
+        0 -> 12
+        else -> h
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "–",
-                color = BlankWhite,
-                fontSize = 20.sp,
-                modifier = Modifier.plainClickable { onChange(wrapMinutes(minutes - 15)) },
-            )
+            Text(label, color = BlankWhite, fontSize = 16.sp)
             Text(
                 text = TimeFormat.minutesLabel(minutes, is24Hour, locale),
                 color = BlankWhite,
                 fontSize = 16.sp,
+                modifier = Modifier.plainClickable { editing = !editing },
             )
-            Text(
-                text = "+",
-                color = BlankWhite,
-                fontSize = 20.sp,
-                modifier = Modifier.plainClickable { onChange(wrapMinutes(minutes + 15)) },
-            )
+        }
+        if (editing) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NumberField(
+                    value = if (is24Hour) hour24 else hour12,
+                    range = if (is24Hour) 0..23 else 1..12,
+                    onValue = { hour ->
+                        val nextHour = if (is24Hour) {
+                            hour
+                        } else {
+                            toHour24(hour, isPm)
+                        }
+                        onChange(nextHour * 60 + minute)
+                    },
+                )
+                Text(":", color = BlankWhite, fontSize = 16.sp)
+                NumberField(
+                    value = minute,
+                    range = 0..59,
+                    pad = true,
+                    onValue = { nextMinute -> onChange(hour24 * 60 + nextMinute) },
+                )
+                if (!is24Hour) {
+                    Text(
+                        text = if (isPm) "PM" else "AM",
+                        color = BlankWhite,
+                        fontSize = 16.sp,
+                        modifier = Modifier.plainClickable {
+                            val nextHour = if (isPm) hour24 - 12 else hour24 + 12
+                            onChange(nextHour.coerceIn(0, 23) * 60 + minute)
+                        },
+                    )
+                }
+            }
         }
     }
 }
 
-private fun wrapMinutes(value: Int): Int {
-    val day = 24 * 60
-    return ((value % day) + day) % day
+@Composable
+private fun NumberField(
+    value: Int,
+    range: IntRange,
+    pad: Boolean = false,
+    onValue: (Int) -> Unit,
+) {
+    var text by remember(value) { mutableStateOf(if (pad) value.toString().padStart(2, '0') else value.toString()) }
+    BasicTextField(
+        value = text,
+        onValueChange = { next ->
+            val digits = next.filter { it.isDigit() }.take(2)
+            text = digits
+            digits.toIntOrNull()?.let { parsed ->
+                if (parsed in range) onValue(parsed)
+            }
+        },
+        singleLine = true,
+        cursorBrush = SolidColor(BlankWhite),
+        textStyle = TextStyle(color = BlankWhite, fontSize = 18.sp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
+}
+
+private fun toHour24(hour12: Int, isPm: Boolean): Int {
+    val normalized = hour12.coerceIn(1, 12)
+    return when {
+        normalized == 12 && !isPm -> 0
+        normalized == 12 && isPm -> 12
+        isPm -> normalized + 12
+        else -> normalized
+    }
 }

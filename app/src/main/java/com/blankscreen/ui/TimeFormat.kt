@@ -2,6 +2,7 @@ package com.blankscreen.ui
 
 import android.content.Context
 import android.text.format.DateFormat
+import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -19,10 +20,11 @@ object TimeFormat {
         now.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
 
     fun minutesLabel(minutes: Int, is24Hour: Boolean, locale: Locale = Locale.getDefault()): String {
-        val hour = minutes / 60
-        val minute = minutes % 60
+        val safe = minutes.coerceIn(0, 23 * 60 + 59)
+        val hour = safe / 60
+        val minute = safe % 60
         val pattern = if (is24Hour) "HH:mm" else "h:mm a"
-        return java.time.LocalTime.of(hour, minute)
+        return LocalTime.of(hour, minute)
             .format(DateTimeFormatter.ofPattern(pattern, locale))
     }
 }

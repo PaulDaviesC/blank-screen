@@ -14,6 +14,7 @@ class SearchFilterTest {
         AppEntry("c/.C", "c", "Camera"),
         AppEntry("d/.D", "d", "Phone"),
         AppEntry("e/.E", "e", "Messages"),
+        AppEntry("f/.F", "f", "नमस्ते"),
     )
 
     @Test
@@ -24,7 +25,7 @@ class SearchFilterTest {
     }
 
     @Test
-    fun matchingIgnoresDiacritics() {
+    fun matchingIgnoresLatinDiacritics() {
         assertTrue(SearchFilter.matches("Café", "cafe"))
         assertTrue(SearchFilter.matches("Cafe Notes", "café"))
         assertEquals(
@@ -71,6 +72,37 @@ class SearchFilterTest {
         assertEquals(
             listOf("Camera"),
             SearchFilter.filterFocusMode(apps, "camer", 5).map { it.label },
+        )
+    }
+
+    @Test
+    fun combiningMarkOnlyQueriesDoNotRevealFocusResults() {
+        val accents = "\u0301\u0300"
+        assertEquals(0, SearchFilter.normalize(accents).count { it.isLetterOrDigit() })
+        assertEquals(emptyList<AppEntry>(), SearchFilter.filterFocusMode(apps, accents, 2))
+        assertEquals(emptyList<AppEntry>(), SearchFilter.filterFocusMode(apps, "  $accents  ", 1))
+        assertFalse(SearchFilter.matches("Camera", accents))
+    }
+
+    @Test
+    fun focusMinCharsApplyToNormalizedQuery() {
+        assertEquals(
+            listOf("Cafe Notes", "Café"),
+            SearchFilter.filterFocusMode(apps, "café", 2).map { it.label },
+        )
+        assertEquals(
+            emptyList<AppEntry>(),
+            SearchFilter.filterFocusMode(apps, "c\u0301", 2),
+        )
+    }
+
+    @Test
+    fun devanagariVowelSignsArePreserved() {
+        assertEquals("नमस्ते", SearchFilter.normalize("नमस्ते"))
+        assertTrue(SearchFilter.matches("नमस्ते", "नमस्ते"))
+        assertEquals(
+            listOf("नमस्ते"),
+            SearchFilter.filterFocusMode(apps, "नम", 2).map { it.label },
         )
     }
 }

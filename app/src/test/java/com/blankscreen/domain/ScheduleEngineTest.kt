@@ -58,6 +58,18 @@ class ScheduleEngineTest {
     }
 
     @Test
+    fun sundayNightCarriesIntoMondayMorning() {
+        val schedule = overnight().copy(
+            daysOfWeek = setOf(DayOfWeek.SUNDAY),
+        )
+        // 2026-12-27 is Sunday; 2026-12-28 is Monday
+        assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 27, 22, 0)))
+        assertTrue(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 6, 30)))
+        assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 7, 0)))
+        assertFalse(ScheduleEngine.isScheduleActive(schedule, clockAt(2026, 12, 28, 22, 0)))
+    }
+
+    @Test
     fun overnightDoesNotCarryOverWhenPreviousDayIsNotSelected() {
         val schedule = overnight().copy(daysOfWeek = setOf(DayOfWeek.MONDAY))
         // Tuesday morning would require Monday, which is selected — still active

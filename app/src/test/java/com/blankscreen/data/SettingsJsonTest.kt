@@ -73,4 +73,26 @@ class SettingsJsonTest {
         assertEquals(5, LauncherSettings.clampMinSearchChars(99))
         assertTrue(LauncherSettings.DEFAULT_MIN_SEARCH_CHARS in 1..5)
     }
+
+    @Test
+    fun decodeDropsInvalidSchedulesAndDuplicateIds() {
+        val raw = """
+            [
+              {"id":"ok","name":"Work","daysOfWeek":["MONDAY"],"startMinutes":60,"endMinutes":120,"enabled":true},
+              {"id":"ok","name":"Dup","daysOfWeek":["TUESDAY"],"startMinutes":60,"endMinutes":180,"enabled":true},
+              {"id":"bad-range","name":"Bad","daysOfWeek":["MONDAY"],"startMinutes":2000,"endMinutes":120,"enabled":true},
+              {"id":"equal","name":"Equal","daysOfWeek":["MONDAY"],"startMinutes":90,"endMinutes":90,"enabled":true},
+              {"id":"empty-days","name":"None","daysOfWeek":[],"startMinutes":60,"endMinutes":120,"enabled":true}
+            ]
+        """.trimIndent()
+        val decoded = SettingsJson.decodeSchedules(raw)
+        assertEquals(listOf("ok"), decoded.map { it.id })
+        assertEquals("Work", decoded.single().name)
+    }
+
+    @Test
+    fun decodeDeduplicatesFavoritesAndPreservesOrder() {
+        val raw = """["a/.A","b/.B","a/.A","  ","c/.C"]"""
+        assertEquals(listOf("a/.A", "b/.B", "c/.C"), SettingsJson.decodeFavorites(raw))
+    }
 }

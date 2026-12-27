@@ -2,17 +2,22 @@ package com.blankscreen.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "blank_screen_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 class SettingsRepository(
@@ -20,17 +25,15 @@ class SettingsRepository(
 ) {
     constructor(context: Context) : this(context.applicationContext.launcherDataStore)
 
-    val settings: Flow<LauncherSettings> = dataStore.data.map { prefs ->
-        LauncherSettings(
-            schedules = SettingsJson.decodeSchedules(prefs[SCHEDULES_JSON]),
-            manualFocusOverride = prefs[MANUAL_FOCUS] ?: false,
-            minSearchCharsInFocus = LauncherSettings.clampMinSearchChars(
-                prefs[MIN_SEARCH_CHARS] ?: LauncherSettings.DEFAULT_MIN_SEARCH_CHARS,
-            ),
-            favoriteComponents = SettingsJson.decodeFavorites(prefs[FAVORITES_JSON]),
-            hideFavoritesInFocusMode = prefs[HIDE_FAVORITES] ?: false,
-        )
-    }
+    val settings: Flow<LauncherSettings> = dataStore.data
+        .catch { error ->
+            if (error is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw error
+            }
+        }
+        .map { prefs -> prefs.toSettings() }
 
     suspend fun setManualFocusOverride(enabled: Boolean) {
         dataStore.edit { it[MANUAL_FOCUS] = enabled }
@@ -46,12 +49,20 @@ class SettingsRepository(
         dataStore.edit { it[HIDE_FAVORITES] = hide }
     }
 
-    suspend fun setSchedules(schedules: List<FocusSchedule>) {
-        dataStore.edit { it[SCHEDULES_JSON] = SettingsJson.encodeSchedules(schedules) }
+    suspend fun updateFavorites(transform: (List<String>) -> List<String>) {
+        dataStore.edit { prefs ->
+            val current = SettingsJson.decodeFavorites(prefs[FAVORITES_JSON])
+            prefs[FAVORITES_JSON] = SettingsJson.encodeFavorites(
+                transform(current).map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+            )
+        }
     }
 
-    suspend fun setFavorites(favorites: List<String>) {
-        dataStore.edit { it[FAVORITES_JSON] = SettingsJson.encodeFavorites(favorites) }
+    suspend fun updateSchedules(transform: (List<FocusSchedule>) -> List<FocusSchedule>) {
+        dataStore.edit { prefs ->
+            val current = SettingsJson.decodeSchedules(prefs[SCHEDULES_JSON])
+            prefs[SCHEDULES_JSON] = SettingsJson.encodeSchedules(transform(current))
+        }
     }
 
     companion object {
@@ -60,5 +71,15 @@ class SettingsRepository(
         val MANUAL_FOCUS = booleanPreferencesKey("manual_focus_override")
         val MIN_SEARCH_CHARS = intPreferencesKey("min_search_chars_in_focus")
         val HIDE_FAVORITES = booleanPreferencesKey("hide_favorites_in_focus_mode")
+
+        fun Preferences.toSettings(): LauncherSettings = LauncherSettings(
+            schedules = SettingsJson.decodeSchedules(this[SCHEDULES_JSON]),
+            manualFocusOverride = this[MANUAL_FOCUS] ?: false,
+            minSearchCharsInFocus = LauncherSettings.clampMinSearchChars(
+                this[MIN_SEARCH_CHARS] ?: LauncherSettings.DEFAULT_MIN_SEARCH_CHARS,
+            ),
+            favoriteComponents = SettingsJson.decodeFavorites(this[FAVORITES_JSON]),
+            hideFavoritesInFocusMode = this[HIDE_FAVORITES] ?: false,
+        )
     }
 }

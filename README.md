@@ -10,7 +10,9 @@ Architecture, mode behaviour, and defaults are documented in [docs/TECHNICAL_DES
 - JDK 17 or newer
 - Android SDK with platform 35 and build-tools 35.0.0
 
-Blank Screen requests **no runtime or dangerous permissions** and does not declare `android.permission.INTERNET`.
+Blank Screen requests **no runtime or dangerous permissions** and does not declare `android.permission.INTERNET`. Settings stay on device: `android:allowBackup="false"`, with DataStore excluded from cloud backup and device transfer.
+
+The merged debug manifest may include `com.blankscreen.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. That is an app-private signature permission added by AndroidX for `RECEIVER_NOT_EXPORTED` dynamic receivers. It is not a runtime or dangerous permission and does not grant network access.
 
 ## Build
 
@@ -45,11 +47,12 @@ To return to another launcher later, open the system home settings again and pic
 
 - **Normal Mode:** clock, date, pinned favourites, Phone and Camera shortcuts, and an alphabetical plain-text app list. Long-press an app to pin or unpin it.
 - **Focus Mode:** the app list is hidden. Search results appear only after the configured number of characters (default 2). Schedules and the manual Focus Mode toggle live in Settings.
+- **Favourites:** pin, unpin, and reorder from Settings, including during Focus Mode after the search threshold is met.
 - **Home button / Back:** Home returns to the Blank Screen home surface. Back leaves Settings or the app list; Back on Home stays on the launcher.
 
 ## Tests
 
-JVM unit tests cover the focus schedule engine (half-open windows, overnight wrap-around, overlaps, manual override, validation), diacritic-insensitive search, and DataStore JSON serialization with corruption fallback:
+JVM unit tests cover the focus schedule engine (half-open windows, overnight wrap-around, Sunday-to-Monday carryover, overlaps, manual override, validation), diacritic-insensitive search, combining-mark queries, timezone-aware clocks, favourite pruning, mode transitions, and DataStore persistence including atomic updates, clamping, and corruption fallback:
 
 ```bash
 ./gradlew testDebugUnitTest

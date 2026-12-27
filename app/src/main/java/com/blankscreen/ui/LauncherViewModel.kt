@@ -5,14 +5,19 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.blankscreen.data.AppEntry
 import com.blankscreen.data.AppRepository
+import com.blankscreen.data.FavoriteReconciler
 import com.blankscreen.data.FocusSchedule
 import com.blankscreen.data.LauncherSettings
+import com.blankscreen.data.PackageInstallState
 import com.blankscreen.data.SettingsRepository
 import com.blankscreen.domain.ScheduleEngine
 import com.blankscreen.domain.ScheduleValidation
 import com.blankscreen.domain.SearchFilter
+import com.blankscreen.domain.SystemZoneClock
+import java.io.IOException
 import java.time.Clock
 import java.time.ZonedDateTime
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +34,7 @@ enum class LauncherScreen {
 }
 
 data class LauncherUiState(
+    val isReady: Boolean = false,
     val screen: LauncherScreen = LauncherScreen.Home,
     val apps: List<AppEntry> = emptyList(),
     val settings: LauncherSettings = LauncherSettings(),
@@ -40,12 +46,15 @@ data class LauncherUiState(
     val now: ZonedDateTime = ZonedDateTime.now(),
     val editorSchedule: FocusSchedule? = null,
     val editorError: String? = null,
+    val editorSaving: Boolean = false,
     val imeDismissNonce: Int = 0,
+    val shortcutNonce: Int = 0,
+    val statusMessage: String? = null,
 )
 
 class LauncherViewModel @JvmOverloads constructor(
     application: Application,
-    private val clock: Clock = Clock.systemDefaultZone(),
+    private val clock: Clock = SystemZoneClock(),
 ) : AndroidViewModel(application) {
 
     private val appRepository = AppRepository(application, viewModelScope)
@@ -56,14 +65,27 @@ class LauncherViewModel @JvmOverloads constructor(
     private val now = MutableStateFlow(ZonedDateTime.now(clock))
     private val editorSchedule = MutableStateFlow<FocusSchedule?>(null)
     private val editorError = MutableStateFlow<String?>(null)
+    private val editorSaving = MutableStateFlow(false)
     private val imeDismissNonce = MutableStateFlow(0)
+    private val shortcutNonce = MutableStateFlow(0)
+    private val statusMessage = MutableStateFlow<String?>(null)
+    private val settingsReady = MutableStateFlow(false)
+    private var lastFocusMode: Boolean? = null
+    private var favoritesReconciled = false
 
     val uiState: StateFlow<LauncherUiState> = combine(
         combine(screen, query, now, editorSchedule, editorError) { currentScreen, currentQuery, currentNow, editor, error ->
-            Quint(currentScreen, currentQuery, currentNow, editor, error)
+            NavBits(currentScreen, currentQuery, currentNow, editor, error)
         },
-        combine(appRepository.apps, appRepository.loaded, settingsRepository.settings, imeDismissNonce) { apps, loaded, settings, nonce ->
-            Quad(apps, loaded, settings, nonce)
+        combine(
+            combine(appRepository.apps, appRepository.loaded, settingsRepository.settings) { apps, loaded, settings ->
+                Triple(apps, loaded, settings)
+            },
+            combine(imeDismissNonce, shortcutNonce, statusMessage, editorSaving, settingsReady) { ime, shortcuts, status, saving, ready ->
+                StatusBits(ime, shortcuts, status, saving, ready)
+            },
+        ) { data, status ->
+            DataBits(data.first, data.second, data.third, status)
         },
     ) { nav, data ->
         val focus = ScheduleEngine.evaluate(
@@ -71,47 +93,70 @@ class LauncherViewModel @JvmOverloads constructor(
             manualFocusOverride = data.settings.manualFocusOverride,
             clock = clock,
         )
-        val favorites = resolveFavorites(data.apps, data.settings.favoriteComponents)
+        applyModeTransition(focus.isFocusMode)
+        val favorites = FavoriteReconciler.visibleFavorites(
+            data.settings.favoriteComponents,
+            data.apps,
+        )
         val visibleApps = when {
             focus.isFocusMode -> SearchFilter.filterFocusMode(
                 apps = data.apps,
-                query = nav.query,
+                query = query.value,
                 minSearchCharsInFocus = data.settings.minSearchCharsInFocus,
             )
-            else -> SearchFilter.filterNormalMode(data.apps, nav.query)
+            else -> SearchFilter.filterNormalMode(data.apps, query.value)
         }
-        val resolvedScreen = resolveScreen(nav.screen, focus.isFocusMode)
         LauncherUiState(
-            screen = resolvedScreen,
+            isReady = data.status.ready && data.loaded,
+            screen = screen.value,
             apps = data.apps,
             settings = data.settings,
             favorites = favorites,
-            query = nav.query,
+            query = query.value,
             visibleApps = visibleApps,
             isFocusMode = focus.isFocusMode,
             activeLabel = focus.activeLabel,
             now = nav.now,
             editorSchedule = nav.editor,
             editorError = nav.error,
-            imeDismissNonce = data.nonce,
+            editorSaving = data.status.saving,
+            imeDismissNonce = data.status.ime,
+            shortcutNonce = data.status.shortcuts,
+            statusMessage = data.status.status,
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = LauncherUiState(now = ZonedDateTime.now(clock)),
     )
 
     init {
         appRepository.start()
         viewModelScope.launch {
-            combine(appRepository.apps, appRepository.loadSucceeded, settingsRepository.settings) { apps, succeeded, settings ->
-                Triple(apps, succeeded, settings.favoriteComponents)
-            }.collect { (apps, succeeded, favorites) ->
-                if (!succeeded) return@collect
-                val installed = apps.map { it.componentName }.toSet()
-                val pruned = favorites.filter { it in installed }
+            settingsRepository.settings.collect {
+                settingsReady.value = true
+            }
+        }
+        viewModelScope.launch {
+            appRepository.uninstalledPackages.collect { packageName ->
+                persist {
+                    settingsRepository.updateFavorites { current ->
+                        FavoriteReconciler.pruneUninstalledPackage(current, packageName)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(appRepository.loadSucceeded, settingsRepository.settings) { succeeded, settings ->
+                succeeded to settings.favoriteComponents
+            }.collect { (succeeded, favorites) ->
+                if (!succeeded || favoritesReconciled) return@collect
+                favoritesReconciled = true
+                val pruned = FavoriteReconciler.pruneConfirmedUninstalled(favorites) { packageName ->
+                    appRepository.installState(packageName) == PackageInstallState.Uninstalled
+                }
                 if (pruned != favorites) {
-                    settingsRepository.setFavorites(pruned)
+                    persist { settingsRepository.updateFavorites { pruned } }
                 }
             }
         }
@@ -119,17 +164,21 @@ class LauncherViewModel @JvmOverloads constructor(
 
     fun onResume() {
         refreshTime()
+        shortcutNonce.value = shortcutNonce.value + 1
         appRepository.refresh()
+        applyModeTransition(currentFocusMode())
     }
 
     fun onTimeTick() {
         refreshTime()
+        applyModeTransition(currentFocusMode())
     }
 
     fun resetToHome() {
         screen.value = LauncherScreen.Home
         editorSchedule.value = null
         editorError.value = null
+        editorSaving.value = false
         clearSearchAndHideIme()
     }
 
@@ -177,67 +226,75 @@ class LauncherViewModel @JvmOverloads constructor(
     }
 
     fun launchApp(entry: AppEntry) {
-        appRepository.launch(entry.componentName)
-        resetToHome()
+        val launched = appRepository.launch(entry.componentName)
+        if (launched) {
+            resetToHome()
+        } else {
+            statusMessage.value = "Could not open ${entry.label}"
+        }
+    }
+
+    fun launchShortcut(started: Boolean, failureMessage: String) {
+        clearSearchAndHideIme()
+        if (!started) {
+            statusMessage.value = failureMessage
+        }
     }
 
     fun toggleFavorite(componentName: String) {
-        viewModelScope.launch {
-            val current = uiState.value.settings.favoriteComponents.toMutableList()
-            if (componentName in current) {
-                current.remove(componentName)
-            } else {
-                current.add(componentName)
+        persist {
+            settingsRepository.updateFavorites { current ->
+                if (componentName in current) current - componentName else current + componentName
             }
-            settingsRepository.setFavorites(current)
         }
     }
 
     fun unpinFavorite(componentName: String) {
-        viewModelScope.launch {
-            val current = uiState.value.settings.favoriteComponents.filterNot { it == componentName }
-            settingsRepository.setFavorites(current)
+        persist {
+            settingsRepository.updateFavorites { current -> current.filterNot { it == componentName } }
         }
     }
 
     fun moveFavorite(componentName: String, delta: Int) {
-        viewModelScope.launch {
-            val current = uiState.value.settings.favoriteComponents.toMutableList()
-            val index = current.indexOf(componentName)
-            if (index < 0) return@launch
-            val target = (index + delta).coerceIn(0, current.lastIndex)
-            if (target == index) return@launch
-            current.removeAt(index)
-            current.add(target, componentName)
-            settingsRepository.setFavorites(current)
+        persist {
+            settingsRepository.updateFavorites { current ->
+                val mutable = current.toMutableList()
+                val index = mutable.indexOf(componentName)
+                if (index < 0) return@updateFavorites current
+                val target = (index + delta).coerceIn(0, mutable.lastIndex)
+                if (target == index) return@updateFavorites current
+                mutable.removeAt(index)
+                mutable.add(target, componentName)
+                mutable
+            }
         }
     }
 
     fun setManualFocusOverride(enabled: Boolean) {
-        viewModelScope.launch { settingsRepository.setManualFocusOverride(enabled) }
+        persist { settingsRepository.setManualFocusOverride(enabled) }
     }
 
     fun setMinSearchCharsInFocus(value: Int) {
-        viewModelScope.launch { settingsRepository.setMinSearchCharsInFocus(value) }
+        persist { settingsRepository.setMinSearchCharsInFocus(value) }
     }
 
     fun setHideFavoritesInFocusMode(hide: Boolean) {
-        viewModelScope.launch { settingsRepository.setHideFavoritesInFocusMode(hide) }
+        persist { settingsRepository.setHideFavoritesInFocusMode(hide) }
     }
 
     fun toggleSchedule(id: String) {
-        viewModelScope.launch {
-            val updated = uiState.value.settings.schedules.map { schedule ->
-                if (schedule.id == id) schedule.copy(enabled = !schedule.enabled) else schedule
+        persist {
+            settingsRepository.updateSchedules { current ->
+                current.map { schedule ->
+                    if (schedule.id == id) schedule.copy(enabled = !schedule.enabled) else schedule
+                }
             }
-            settingsRepository.setSchedules(updated)
         }
     }
 
     fun deleteSchedule(id: String) {
-        viewModelScope.launch {
-            val updated = uiState.value.settings.schedules.filterNot { it.id == id }
-            settingsRepository.setSchedules(updated)
+        persist {
+            settingsRepository.updateSchedules { current -> current.filterNot { it.id == id } }
         }
     }
 
@@ -259,22 +316,36 @@ class LauncherViewModel @JvmOverloads constructor(
     }
 
     fun saveEditor() {
+        if (editorSaving.value) return
         val draft = editorSchedule.value ?: return
         when (val result = ScheduleEngine.validate(draft)) {
             is ScheduleValidation.Invalid -> editorError.value = result.message
             is ScheduleValidation.Valid -> {
+                editorSaving.value = true
                 viewModelScope.launch {
-                    val current = uiState.value.settings.schedules
-                    val exists = current.any { it.id == result.schedule.id }
-                    val updated = if (exists) {
-                        current.map { if (it.id == result.schedule.id) result.schedule else it }
-                    } else {
-                        current + result.schedule
+                    try {
+                        settingsRepository.updateSchedules { current ->
+                            val exists = current.any { it.id == result.schedule.id }
+                            if (exists) {
+                                current.map { if (it.id == result.schedule.id) result.schedule else it }
+                            } else {
+                                current + result.schedule
+                            }
+                        }
+                        if (screen.value == LauncherScreen.ScheduleEditor &&
+                            editorSchedule.value?.id == draft.id
+                        ) {
+                            editorSchedule.value = null
+                            editorError.value = null
+                            screen.value = LauncherScreen.Settings
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: IOException) {
+                        editorError.value = "Could not save schedule"
+                    } finally {
+                        editorSaving.value = false
                     }
-                    settingsRepository.setSchedules(updated)
-                    editorSchedule.value = null
-                    editorError.value = null
-                    screen.value = LauncherScreen.Settings
                 }
             }
         }
@@ -291,6 +362,19 @@ class LauncherViewModel @JvmOverloads constructor(
         super.onCleared()
     }
 
+    private fun persist(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+                statusMessage.value = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IOException) {
+                statusMessage.value = "Could not save settings"
+            }
+        }
+    }
+
     private fun refreshTime() {
         now.value = ZonedDateTime.now(clock)
     }
@@ -304,18 +388,25 @@ class LauncherViewModel @JvmOverloads constructor(
         ).isFocusMode
     }
 
-    private fun resolveFavorites(apps: List<AppEntry>, favoriteComponents: List<String>): List<AppEntry> {
-        val byComponent = apps.associateBy { it.componentName }
-        return favoriteComponents.mapNotNull { byComponent[it] }
+    private fun applyModeTransition(currentFocusMode: Boolean) {
+        val change = ModeTransition.onFocusModeChanged(
+            previousFocusMode = lastFocusMode,
+            currentFocusMode = currentFocusMode,
+            screen = screen.value,
+            query = query.value,
+        )
+        lastFocusMode = currentFocusMode
+        if (change == null) return
+        screen.value = change.screen
+        if (change.clearQuery) {
+            query.value = ""
+        }
+        if (change.hideIme) {
+            imeDismissNonce.value = imeDismissNonce.value + 1
+        }
     }
 
-    private fun resolveScreen(current: LauncherScreen, isFocusMode: Boolean): LauncherScreen {
-        if (isFocusMode && current == LauncherScreen.AppList) return LauncherScreen.FocusSearch
-        if (!isFocusMode && current == LauncherScreen.FocusSearch) return LauncherScreen.AppList
-        return current
-    }
-
-    private data class Quint<A, B, C, D, E>(
+    private data class NavBits<A, B, C, D, E>(
         val screen: A,
         val query: B,
         val now: C,
@@ -323,10 +414,18 @@ class LauncherViewModel @JvmOverloads constructor(
         val error: E,
     )
 
-    private data class Quad<A, B, C, D>(
-        val apps: A,
-        val loaded: B,
-        val settings: C,
-        val nonce: D,
+    private data class StatusBits(
+        val ime: Int,
+        val shortcuts: Int,
+        val status: String?,
+        val saving: Boolean,
+        val ready: Boolean,
+    )
+
+    private data class DataBits(
+        val apps: List<AppEntry>,
+        val loaded: Boolean,
+        val settings: LauncherSettings,
+        val status: StatusBits,
     )
 }

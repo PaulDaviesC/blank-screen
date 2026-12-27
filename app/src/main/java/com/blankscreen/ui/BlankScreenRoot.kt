@@ -8,7 +8,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.blankscreen.ui.apps.AppListScreen
 import com.blankscreen.ui.home.HomeScreen
 import com.blankscreen.ui.search.FocusSearchScreen
@@ -20,11 +24,28 @@ import com.blankscreen.ui.theme.BlankBlack
 fun BlankScreenRoot(
     state: LauncherUiState,
     viewModel: LauncherViewModel,
-    onHideIme: () -> Unit,
 ) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val hideIme = remember(keyboard, focusManager) {
+        {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
+    }
+
+    var skipInitialDismiss = remember { booleanArrayOf(true) }
+    LaunchedEffect(state.imeDismissNonce) {
+        if (skipInitialDismiss[0]) {
+            skipInitialDismiss[0] = false
+            return@LaunchedEffect
+        }
+        hideIme()
+    }
+
     BackHandler {
         viewModel.onBack()
-        onHideIme()
+        hideIme()
     }
 
     Box(
@@ -35,6 +56,9 @@ fun BlankScreenRoot(
             .navigationBarsPadding()
             .imePadding(),
     ) {
+        if (!state.isReady) {
+            return@Box
+        }
         when (state.screen) {
             LauncherScreen.Home -> HomeScreen(
                 state = state,

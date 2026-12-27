@@ -13,14 +13,25 @@ object ShortcutIntents {
         return if (intent.resolveActivity(packageManager) != null) intent else null
     }
 
-    fun cameraIntent(packageManager: PackageManager): Intent? {
+    fun cameraAvailable(packageManager: PackageManager): Boolean {
         val still = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-        if (still.resolveActivity(packageManager) != null) return still
+        if (still.resolveActivity(packageManager) != null) return true
         val capture = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-        return if (capture.resolveActivity(packageManager) != null) capture else null
+        return capture.resolveActivity(packageManager) != null
     }
 
     fun homeSettingsIntent(): Intent = Intent(Settings.ACTION_HOME_SETTINGS)
+
+    fun startPhone(context: Context): Boolean {
+        val intent = phoneIntent(context.packageManager) ?: return false
+        return startSafe(context, intent)
+    }
+
+    fun startCamera(context: Context): Boolean {
+        val still = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+        if (startSafe(context, still)) return true
+        return startSafe(context, Intent(MediaStore.ACTION_IMAGE_CAPTURE))
+    }
 
     fun startSafe(context: Context, intent: Intent): Boolean {
         return try {

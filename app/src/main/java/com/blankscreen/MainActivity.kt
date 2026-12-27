@@ -6,13 +6,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
-import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,14 +40,10 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            LaunchedEffect(state.imeDismissNonce) {
-                hideIme()
-            }
             BlankScreenTheme {
                 BlankScreenRoot(
                     state = state,
                     viewModel = viewModel,
-                    onHideIme = ::hideIme,
                 )
             }
         }
@@ -59,7 +53,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         viewModel.resetToHome()
-        hideIme()
     }
 
     override fun onResume() {
@@ -74,8 +67,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        viewModel.clearSearchAndHideIme()
-        hideIme()
+        if (!isChangingConfigurations) {
+            viewModel.clearSearchAndHideIme()
+        }
         super.onStop()
     }
 
@@ -86,6 +80,7 @@ class MainActivity : ComponentActivity() {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
             addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_LOCALE_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(timeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -99,12 +94,5 @@ class MainActivity : ComponentActivity() {
         if (!timeReceiverRegistered) return
         unregisterReceiver(timeReceiver)
         timeReceiverRegistered = false
-    }
-
-    private fun hideIme() {
-        val imm = getSystemService(InputMethodManager::class.java) ?: return
-        val token = currentFocus?.windowToken ?: window.decorView.windowToken
-        imm.hideSoftInputFromWindow(token, 0)
-        currentFocus?.clearFocus()
     }
 }

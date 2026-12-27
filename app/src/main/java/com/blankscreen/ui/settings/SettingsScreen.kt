@@ -12,6 +12,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -19,10 +23,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blankscreen.data.FocusSchedule
 import com.blankscreen.data.LauncherSettings
+import com.blankscreen.domain.SearchFilter
 import com.blankscreen.domain.ShortcutIntents
 import com.blankscreen.ui.LauncherUiState
 import com.blankscreen.ui.LauncherViewModel
 import com.blankscreen.ui.TimeFormat
+import com.blankscreen.ui.components.SyncedQueryField
 import com.blankscreen.ui.components.plainClickable
 import com.blankscreen.ui.theme.BlankDim
 import com.blankscreen.ui.theme.BlankMuted
@@ -42,6 +48,16 @@ fun SettingsScreen(
     val favoriteApps = state.settings.favoriteComponents.mapNotNull { component ->
         state.apps.find { it.componentName == component }
     }
+    var pickerQuery by remember { mutableStateOf("") }
+    val pickerApps = if (state.isFocusMode) {
+        SearchFilter.filterFocusMode(
+            apps = state.apps,
+            query = pickerQuery,
+            minSearchCharsInFocus = state.settings.minSearchCharsInFocus,
+        )
+    } else {
+        SearchFilter.filterNormalMode(state.apps, pickerQuery)
+    }
 
     Column(
         modifier = Modifier
@@ -51,6 +67,11 @@ fun SettingsScreen(
     ) {
         Text("Settings", color = BlankWhite, fontSize = 22.sp)
         Spacer(Modifier.height(24.dp))
+
+        if (state.statusMessage != null) {
+            Text(state.statusMessage, color = BlankMuted, fontSize = 14.sp)
+            Spacer(Modifier.height(12.dp))
+        }
 
         SectionLabel("Focus")
         SettingRow(
@@ -131,7 +152,7 @@ fun SettingsScreen(
         SectionLabel("Favourites")
         if (favoriteApps.isEmpty()) {
             Text(
-                text = "Long-press an app in the list to pin it.",
+                text = "Pin an app below, or long-press it in the Normal Mode list.",
                 color = BlankMuted,
                 fontSize = 15.sp,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -160,6 +181,32 @@ fun SettingsScreen(
                         modifier = Modifier.plainClickable { viewModel.unpinFavorite(app.componentName) },
                     )
                 }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("Add favourite", color = BlankDim, fontSize = 13.sp)
+        SyncedQueryField(
+            query = pickerQuery,
+            resetNonce = 0,
+            placeholder = if (state.isFocusMode) "Type an app name" else "Search apps",
+            fontSize = 16.sp,
+            onQueryChange = { pickerQuery = it },
+        )
+        if (state.isFocusMode && pickerQuery.trim().isNotEmpty() && pickerApps.isEmpty()) {
+            Text("Keep typing", color = BlankMuted, fontSize = 13.sp)
+        }
+        pickerApps.forEach { app ->
+            val pinned = app.componentName in state.settings.favoriteComponents
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .plainClickable { viewModel.toggleFavorite(app.componentName) }
+                    .padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(app.label, color = BlankWhite, fontSize = 16.sp)
+                Text(if (pinned) "Unpin" else "Pin", color = BlankMuted, fontSize = 14.sp)
             }
         }
 
