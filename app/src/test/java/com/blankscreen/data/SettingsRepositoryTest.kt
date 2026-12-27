@@ -110,6 +110,30 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun suppressedUntilDefaultsNullAndPersists() = runBlocking {
+        withRepository { repository ->
+            assertEquals(null, repository.settings.first().suppressedUntilEpochMillis)
+            repository.suppressFocusUntil(1_800_000_000_000L)
+            val suppressed = repository.settings.first()
+            assertEquals(1_800_000_000_000L, suppressed.suppressedUntilEpochMillis)
+            assertTrue(!suppressed.manualFocusOverride)
+            repository.clearFocusSuppression()
+            assertEquals(null, repository.settings.first().suppressedUntilEpochMillis)
+        }
+    }
+
+    @Test
+    fun turningManualFocusOnClearsSuppression() = runBlocking {
+        withRepository { repository ->
+            repository.suppressFocusUntil(1_800_000_000_000L)
+            repository.setManualFocusOverride(true)
+            val settings = repository.settings.first()
+            assertTrue(settings.manualFocusOverride)
+            assertEquals(null, settings.suppressedUntilEpochMillis)
+        }
+    }
+
+    @Test
     fun hasPromptedDefaultHomeDefaultsFalseAndPersistsTrue() = runBlocking {
         withRepository { repository ->
             assertTrue(!repository.settings.first().hasPromptedDefaultHome)

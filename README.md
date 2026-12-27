@@ -2,7 +2,7 @@
 
 A lightweight, offline Android home screen launcher. Every app is plain monochrome text — no logos, icons, badges, or widgets. During scheduled focus hours the scrollable app list disappears, so opening an app means typing its name.
 
-Architecture, mode behaviour, and defaults are documented in [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md).
+Product requirements are in [docs/PRD.md](docs/PRD.md). Architecture and implementation details are in [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md).
 
 ## Requirements
 
@@ -10,7 +10,9 @@ Architecture, mode behaviour, and defaults are documented in [docs/TECHNICAL_DES
 - JDK 17 or newer
 - Android SDK with platform 35 and build-tools 35.0.0
 
-Blank Screen requests **no runtime or dangerous permissions** and does not declare `android.permission.INTERNET`. Settings stay on device: `android:allowBackup="false"`, with DataStore excluded from cloud backup and device transfer.
+Blank Screen does not declare `android.permission.INTERNET`. Settings stay on device: `android:allowBackup="false"`, with DataStore excluded from cloud backup and device transfer.
+
+On Android 13+, Blank Screen may request the optional `POST_NOTIFICATIONS` permission so it can show a persistent Focus Mode notification with **Turn off for this session**. If that permission is denied, the launcher still works.
 
 The merged debug manifest may include `com.blankscreen.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. That is an app-private signature permission added by AndroidX for `RECEIVER_NOT_EXPORTED` dynamic receivers. It is not a runtime or dangerous permission and does not grant network access.
 
@@ -46,14 +48,15 @@ To return to another launcher later, open the system home settings again and pic
 ## Using the launcher
 
 - **Normal Mode:** clock, date, pinned favourites, Phone and Camera shortcuts, and an alphabetical plain-text app list. Long-press an app to pin or unpin it.
-- **Focus Mode:** the app list is hidden. Search results appear only after 2 characters are typed. Schedules and the manual Focus Mode toggle live in Settings.
+- **Focus Mode:** the app list is hidden. Search results appear only after 2 characters are typed. Each schedule can use different hours for each weekday.
+- **Turn off for this session:** while Focus Mode is active, use the notification action or Settings to pause Focus until the current session ends. The next scheduled session starts automatically. **Resume Focus** restores the current window.
 - **Favourites:** pin, unpin, and reorder from Settings, including during Focus Mode after the search threshold is met.
 - **Home button / Back:** Home returns to the Blank Screen home surface. Back leaves Settings or the app list; Back on Home stays on the launcher.
 - **Home Launcher Outside Focus:** In Settings, pick another installed Home app. When Focus Mode is off, pressing Home opens that launcher. Open Blank Screen from the other launcher's app list to reach Settings. Choose **None (use Blank Screen)** to keep Blank Screen on Home at all times.
 
 ## Tests
 
-JVM unit tests cover the focus schedule engine (half-open windows, overnight wrap-around, Sunday-to-Monday carryover, overlaps, manual override, validation), diacritic-insensitive search, combining-mark queries, timezone-aware clocks, favourite pruning, mode transitions, Home routing, fallback launcher filtering, and DataStore persistence including atomic updates, clamping, and corruption fallback:
+JVM unit tests cover the focus schedule engine (per-day windows, overnight wrap-around, session end, suppression), diacritic-insensitive search, DataStore persistence, Home routing, and favourite reordering:
 
 ```bash
 ./gradlew testDebugUnitTest

@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.Manifest
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -34,6 +35,7 @@ import com.blankscreen.domain.HomeRouter
 import com.blankscreen.domain.ScheduleEngine
 import com.blankscreen.domain.ShortcutIntents
 import com.blankscreen.domain.SystemZoneClock
+import com.blankscreen.focus.FocusNotificationManager
 import com.blankscreen.ui.BlankScreenRoot
 import com.blankscreen.ui.LauncherScreen
 import com.blankscreen.ui.LauncherViewModel
@@ -52,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private val clock = SystemZoneClock()
 
     private lateinit var homeRoleLauncher: ActivityResultLauncher<Intent>
+    private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private var showLauncherUi by mutableStateOf(true)
     private var routingJob: Job? = null
     private var pendingFirstLaunchPrompt = false
@@ -80,6 +83,12 @@ class MainActivity : ComponentActivity() {
             }
             manualRoleRequest = false
         }
+        notificationPermissionLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) {
+            viewModel.markNotificationsPrompted()
+            syncFocusNotification()
+        }
         val black = BlankBlack.toArgb()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(black),
@@ -102,6 +111,15 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             settingsRepository.settings.collect { cachedSettings = it }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.uiState.collect { state ->
+                    if (!state.isReady) return@collect
+                    syncFocusNotification()
+                    maybeRequestNotificationPermission(state.isFocusMode, state.settings.hasPromptedNotifications)
+                }
+            }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -144,6 +162,7 @@ class MainActivity : ComponentActivity() {
         registerTimeReceiver()
         viewModel.onResume()
         viewModel.refreshShortcuts()
+        syncFocusNotification()
         if (openedAsHome &&
             viewModel.uiState.value.screen == LauncherScreen.Home &&
             !viewModel.uiState.value.isFocusMode
@@ -162,6 +181,33 @@ class MainActivity : ComponentActivity() {
             viewModel.clearSearchAndHideIme()
         }
         super.onStop()
+    }
+
+    fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return
+        viewModel.markNotificationsPrompted()
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun maybeRequestNotificationPermission(focusActive: Boolean, alreadyPrompted: Boolean) {
+        if (!focusActive || alreadyPrompted) return
+        if (Build.VERSION.SDK_INT < 33) return
+        if (FocusNotificationManager.canPost(this)) {
+            viewModel.markNotificationsPrompted()
+            return
+        }
+        requestNotificationPermission()
+    }
+
+    private fun syncFocusNotification() {
+        val state = viewModel.uiState.value
+        val focus = ScheduleEngine.evaluate(
+            schedules = state.settings.schedules,
+            manualFocusOverride = state.settings.manualFocusOverride,
+            clock = clock,
+            suppressedUntilEpochMillis = state.settings.suppressedUntilEpochMillis,
+        )
+        FocusNotificationManager.sync(this, focus, state.settings.manualFocusOverride)
     }
 
     fun requestDefaultLauncher() {
@@ -214,6 +260,7 @@ class MainActivity : ComponentActivity() {
                 schedules = settings.schedules,
                 manualFocusOverride = settings.manualFocusOverride,
                 clock = clock,
+                suppressedUntilEpochMillis = settings.suppressedUntilEpochMillis,
             )
             val fallback = validatedFallback(settings.fallbackLauncherComponent)
             val decision = HomeRouter.decide(

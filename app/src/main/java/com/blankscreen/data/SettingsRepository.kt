@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
@@ -36,7 +37,31 @@ class SettingsRepository(
         .map { prefs -> prefs.toSettings() }
 
     suspend fun setManualFocusOverride(enabled: Boolean) {
-        dataStore.edit { it[MANUAL_FOCUS] = enabled }
+        dataStore.edit { prefs ->
+            prefs[MANUAL_FOCUS] = enabled
+            if (enabled) {
+                prefs.remove(SUPPRESSED_UNTIL)
+            }
+        }
+    }
+
+    suspend fun suppressFocusUntil(epochMillis: Long?) {
+        dataStore.edit { prefs ->
+            prefs[MANUAL_FOCUS] = false
+            if (epochMillis == null) {
+                prefs.remove(SUPPRESSED_UNTIL)
+            } else {
+                prefs[SUPPRESSED_UNTIL] = epochMillis
+            }
+        }
+    }
+
+    suspend fun clearFocusSuppression() {
+        dataStore.edit { it.remove(SUPPRESSED_UNTIL) }
+    }
+
+    suspend fun setHasPromptedNotifications(prompted: Boolean) {
+        dataStore.edit { it[HAS_PROMPTED_NOTIFICATIONS] = prompted }
     }
 
     suspend fun setHideFavoritesInFocusMode(hide: Boolean) {
@@ -82,6 +107,7 @@ class SettingsRepository(
         dataStore.edit { prefs ->
             val current = SettingsJson.decodeSchedules(prefs[SCHEDULES_JSON])
             prefs[SCHEDULES_JSON] = SettingsJson.encodeSchedules(transform(current))
+            prefs.remove(SUPPRESSED_UNTIL)
         }
     }
 
@@ -93,6 +119,8 @@ class SettingsRepository(
         val HIDE_FAVORITES = booleanPreferencesKey("hide_favorites_in_focus_mode")
         val HAS_PROMPTED_DEFAULT_HOME = booleanPreferencesKey("has_prompted_default_home")
         val FALLBACK_LAUNCHER_COMPONENT = stringPreferencesKey("fallback_launcher_component")
+        val SUPPRESSED_UNTIL = longPreferencesKey("suppressed_until_epoch_millis")
+        val HAS_PROMPTED_NOTIFICATIONS = booleanPreferencesKey("has_prompted_notifications")
 
         fun Preferences.toSettings(): LauncherSettings = LauncherSettings(
             schedules = SettingsJson.decodeSchedules(this[SCHEDULES_JSON]),
@@ -101,6 +129,8 @@ class SettingsRepository(
             hideFavoritesInFocusMode = this[HIDE_FAVORITES] ?: false,
             hasPromptedDefaultHome = this[HAS_PROMPTED_DEFAULT_HOME] ?: false,
             fallbackLauncherComponent = this[FALLBACK_LAUNCHER_COMPONENT]?.trim()?.ifEmpty { null },
+            suppressedUntilEpochMillis = this[SUPPRESSED_UNTIL],
+            hasPromptedNotifications = this[HAS_PROMPTED_NOTIFICATIONS] ?: false,
         )
     }
 }

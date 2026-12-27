@@ -4,6 +4,7 @@ import com.blankscreen.data.FocusSchedule
 import com.blankscreen.data.TimeWindow
 import java.time.Clock
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.ZonedDateTime
 import java.util.UUID
 
@@ -11,6 +12,9 @@ data class FocusState(
     val isFocusMode: Boolean,
     val activeSchedules: List<FocusSchedule>,
     val activeLabel: String?,
+    val scheduledFocusActive: Boolean = false,
+    val suppressed: Boolean = false,
+    val sessionEnd: Instant? = null,
 )
 
 sealed class ScheduleValidation {
@@ -60,14 +64,28 @@ object ScheduleEngine {
     fun activeSchedules(schedules: List<FocusSchedule>, clock: Clock): List<FocusSchedule> =
         schedules.filter { isScheduleActive(it, clock) }
 
+    fun currentSessionEnd(schedules: List<FocusSchedule>, now: ZonedDateTime): Instant? {
+        return schedules
+            .filter { it.enabled }
+            .mapNotNull { scheduleEnd(it, now) }
+            .maxOrNull()
+    }
+
     fun evaluate(
         schedules: List<FocusSchedule>,
         manualFocusOverride: Boolean,
         clock: Clock,
+        suppressedUntilEpochMillis: Long? = null,
     ): FocusState {
+        val now = ZonedDateTime.now(clock)
         val active = activeSchedules(schedules, clock)
-        val isFocusMode = manualFocusOverride || active.isNotEmpty()
+        val sessionEnd = currentSessionEnd(schedules, now)
+        val suppressed = !manualFocusOverride &&
+            suppressedUntilEpochMillis != null &&
+            now.toInstant().toEpochMilli() < suppressedUntilEpochMillis
+        val isFocusMode = manualFocusOverride || (!suppressed && active.isNotEmpty())
         val activeLabel = when {
+            !isFocusMode -> null
             active.isNotEmpty() -> active.first().name
             manualFocusOverride -> MANUAL_FOCUS_LABEL
             else -> null
@@ -76,8 +94,38 @@ object ScheduleEngine {
             isFocusMode = isFocusMode,
             activeSchedules = active,
             activeLabel = activeLabel,
+            scheduledFocusActive = active.isNotEmpty(),
+            suppressed = suppressed && active.isNotEmpty(),
+            sessionEnd = sessionEnd,
         )
     }
+
+    private fun scheduleEnd(schedule: FocusSchedule, now: ZonedDateTime): Instant? {
+        val nowMinutes = now.hour * 60 + now.minute
+        val today = now.dayOfWeek
+        val yesterday = today.minus(1)
+        val ends = mutableListOf<ZonedDateTime>()
+
+        val todayWindow = schedule.dayWindows[today]
+        if (todayWindow != null && isWindowActive(todayWindow, nowMinutes, sameDay = true)) {
+            ends += if (todayWindow.endMinutes > todayWindow.startMinutes) {
+                atMinutes(now, todayWindow.endMinutes)
+            } else {
+                atMinutes(now.plusDays(1), todayWindow.endMinutes)
+            }
+        }
+        val yesterdayWindow = schedule.dayWindows[yesterday]
+        if (yesterdayWindow != null &&
+            yesterdayWindow.startMinutes > yesterdayWindow.endMinutes &&
+            isWindowActive(yesterdayWindow, nowMinutes, sameDay = false)
+        ) {
+            ends += atMinutes(now, yesterdayWindow.endMinutes)
+        }
+        return ends.maxOrNull()?.toInstant()
+    }
+
+    private fun atMinutes(day: ZonedDateTime, minutes: Int): ZonedDateTime =
+        day.withHour(minutes / 60).withMinute(minutes % 60).withSecond(0).withNano(0)
 
     fun validate(schedule: FocusSchedule): ScheduleValidation {
         if (schedule.dayWindows.isEmpty()) {

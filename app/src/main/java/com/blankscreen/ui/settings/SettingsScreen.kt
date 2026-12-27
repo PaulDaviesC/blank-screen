@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.os.Build
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +37,7 @@ import com.blankscreen.domain.FallbackLauncherResolver
 import com.blankscreen.domain.HomeLauncherCandidate
 import com.blankscreen.domain.SearchFilter
 import com.blankscreen.domain.ShortcutIntents
+import com.blankscreen.focus.FocusNotificationManager
 import com.blankscreen.ui.LauncherUiState
 import com.blankscreen.ui.LauncherViewModel
 import com.blankscreen.ui.TimeFormat
@@ -122,6 +124,33 @@ fun SettingsScreen(
                     checked = state.settings.hideFavoritesInFocusMode,
                     onCheckedChange = viewModel::setHideFavoritesInFocusMode,
                 )
+                if (state.isFocusMode) {
+                    HairlineDivider()
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedMonoButton("Turn off for this session") {
+                        viewModel.turnOffFocusForSession()
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (state.focusSuppressed && state.settings.suppressedUntilEpochMillis != null) {
+                    HairlineDivider()
+                    Text(
+                        text = "Paused until ${FocusNotificationManager.formatPausedUntil(state.settings.suppressedUntilEpochMillis, context)}",
+                        color = BlankMuted,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    OutlinedMonoButton("Resume Focus") { viewModel.resumeFocus() }
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (Build.VERSION.SDK_INT >= 33 && !FocusNotificationManager.canPost(context)) {
+                    HairlineDivider()
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedMonoButton("Enable Focus notification") {
+                        (context as? MainActivity)?.requestNotificationPermission()
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
             }
 
             SettingsSection("Schedules") {

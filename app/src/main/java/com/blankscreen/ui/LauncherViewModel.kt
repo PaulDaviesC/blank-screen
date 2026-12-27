@@ -43,6 +43,9 @@ data class LauncherUiState(
     val query: String = "",
     val visibleApps: List<AppEntry> = emptyList(),
     val isFocusMode: Boolean = false,
+    val scheduledFocusActive: Boolean = false,
+    val focusSuppressed: Boolean = false,
+    val sessionEndEpochMillis: Long? = null,
     val activeLabel: String? = null,
     val now: ZonedDateTime = ZonedDateTime.now(),
     val editorSchedule: FocusSchedule? = null,
@@ -93,6 +96,7 @@ class LauncherViewModel @JvmOverloads constructor(
             schedules = data.settings.schedules,
             manualFocusOverride = data.settings.manualFocusOverride,
             clock = clock,
+            suppressedUntilEpochMillis = data.settings.suppressedUntilEpochMillis,
         )
         applyModeTransition(focus.isFocusMode)
         val favorites = FavoriteReconciler.visibleFavorites(
@@ -116,6 +120,9 @@ class LauncherViewModel @JvmOverloads constructor(
             query = query.value,
             visibleApps = visibleApps,
             isFocusMode = focus.isFocusMode,
+            scheduledFocusActive = focus.scheduledFocusActive,
+            focusSuppressed = focus.suppressed,
+            sessionEndEpochMillis = focus.sessionEnd?.toEpochMilli(),
             activeLabel = focus.activeLabel,
             now = nav.now,
             editorSchedule = nav.editor,
@@ -285,6 +292,22 @@ class LauncherViewModel @JvmOverloads constructor(
         persist { settingsRepository.setManualFocusOverride(enabled) }
     }
 
+    fun turnOffFocusForSession() {
+        persist {
+            val settings = settingsRepository.settings.first()
+            val end = ScheduleEngine.currentSessionEnd(settings.schedules, ZonedDateTime.now(clock))
+            settingsRepository.suppressFocusUntil(end?.toEpochMilli())
+        }
+    }
+
+    fun resumeFocus() {
+        persist { settingsRepository.clearFocusSuppression() }
+    }
+
+    fun markNotificationsPrompted() {
+        persist { settingsRepository.setHasPromptedNotifications(true) }
+    }
+
     fun setHideFavoritesInFocusMode(hide: Boolean) {
         persist { settingsRepository.setHideFavoritesInFocusMode(hide) }
     }
@@ -396,6 +419,7 @@ class LauncherViewModel @JvmOverloads constructor(
             schedules = state.settings.schedules,
             manualFocusOverride = state.settings.manualFocusOverride,
             clock = clock,
+            suppressedUntilEpochMillis = state.settings.suppressedUntilEpochMillis,
         ).isFocusMode
     }
 

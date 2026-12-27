@@ -180,6 +180,90 @@ class ScheduleEngineTest {
     }
 
     @Test
+    fun currentSessionEndUsesLatestOverlappingWindow() {
+        val morning = weekdayHours()
+        val later = weekdayHours().copy(
+            id = "late",
+            dayWindows = ScheduleEngine.uniformWindows(weekdayHours().daysOfWeek, 10 * 60, 19 * 60),
+        )
+        val now = ZonedDateTime.of(LocalDateTime.of(2026, 12, 28, 11, 0), zone)
+        val end = ScheduleEngine.currentSessionEnd(listOf(morning, later), now)
+        assertEquals(
+            ZonedDateTime.of(LocalDateTime.of(2026, 12, 28, 19, 0), zone).toInstant(),
+            end,
+        )
+    }
+
+    @Test
+    fun currentSessionEndHandlesOvernightWindow() {
+        val schedule = ScheduleEngine.newSchedule(
+            id = "night",
+            name = "Night",
+            daysOfWeek = setOf(DayOfWeek.MONDAY),
+            startMinutes = 22 * 60,
+            endMinutes = 2 * 60,
+        )
+        val mondayNight = ZonedDateTime.of(LocalDateTime.of(2026, 12, 28, 23, 0), zone)
+        assertEquals(
+            ZonedDateTime.of(LocalDateTime.of(2026, 12, 29, 2, 0), zone).toInstant(),
+            ScheduleEngine.currentSessionEnd(listOf(schedule), mondayNight),
+        )
+        val tuesdayMorning = ZonedDateTime.of(LocalDateTime.of(2026, 12, 29, 1, 0), zone)
+        assertEquals(
+            ZonedDateTime.of(LocalDateTime.of(2026, 12, 29, 2, 0), zone).toInstant(),
+            ScheduleEngine.currentSessionEnd(listOf(schedule), tuesdayMorning),
+        )
+    }
+
+    @Test
+    fun suppressionTurnsFocusOffUntilSessionEndThenNextSessionResumes() {
+        val schedule = weekdayHours()
+        val mondayAfternoon = clockAt(2026, 12, 28, 14, 0)
+        val end = ScheduleEngine.currentSessionEnd(
+            listOf(schedule),
+            ZonedDateTime.of(LocalDateTime.of(2026, 12, 28, 14, 0), zone),
+        )!!
+        val suppressed = ScheduleEngine.evaluate(
+            schedules = listOf(schedule),
+            manualFocusOverride = false,
+            clock = mondayAfternoon,
+            suppressedUntilEpochMillis = end.toEpochMilli(),
+        )
+        assertFalse(suppressed.isFocusMode)
+        assertTrue(suppressed.suppressed)
+
+        val mondayEvening = ScheduleEngine.evaluate(
+            schedules = listOf(schedule),
+            manualFocusOverride = false,
+            clock = clockAt(2026, 12, 28, 17, 0),
+            suppressedUntilEpochMillis = end.toEpochMilli(),
+        )
+        assertFalse(mondayEvening.isFocusMode)
+
+        val tuesdayMorning = ScheduleEngine.evaluate(
+            schedules = listOf(schedule),
+            manualFocusOverride = false,
+            clock = clockAt(2026, 12, 29, 9, 0),
+            suppressedUntilEpochMillis = end.toEpochMilli(),
+        )
+        assertTrue(tuesdayMorning.isFocusMode)
+        assertFalse(tuesdayMorning.suppressed)
+    }
+
+    @Test
+    fun manualFocusOverrideIgnoresAndOutranksSuppression() {
+        val end = ZonedDateTime.of(LocalDateTime.of(2026, 12, 28, 18, 0), zone).toInstant()
+        val state = ScheduleEngine.evaluate(
+            schedules = listOf(weekdayHours()),
+            manualFocusOverride = true,
+            clock = clockAt(2026, 12, 28, 14, 0),
+            suppressedUntilEpochMillis = end.toEpochMilli(),
+        )
+        assertTrue(state.isFocusMode)
+        assertFalse(state.suppressed)
+    }
+
+    @Test
     fun blankNameSavesAsFocus() {
         val result = ScheduleEngine.validate(weekdayHours().copy(name = "   "))
         assertTrue(result is ScheduleValidation.Valid)
