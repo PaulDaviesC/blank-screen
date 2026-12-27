@@ -11,7 +11,7 @@ A lightweight, offline Android home screen launcher. Every app is plain monochro
 | **Persistence** | Jetpack DataStore Preferences (local-only), with `kotlinx.serialization` JSON for lists |
 | **App discovery** | `LauncherApps` for the current user (`Process.myUserHandle()`) |
 | **Blocking & Timers** | Out of scope (handled by StayFree) |
-| **Deliverable** | Complete Gradle project + installable debug APK |
+| **Deliverable** | Complete Gradle project + installable APKs from GitHub Releases |
 
 **Boundary:** No app blocking, pause prompts, usage stats, or `android.permission.INTERNET`. The only optional runtime permission is `POST_NOTIFICATIONS` on Android 13+, used for the Focus Mode notification. Friction comes from hiding visual cues and requiring intentional text search.
 
@@ -139,7 +139,21 @@ DataStore keys include `schedules_json`, `favorites_json`, `manual_focus_overrid
 
 The adaptive launcher icon uses 108dp vector foreground and background layers, plus solid-black `ic_launcher.png` fallbacks from mdpi through xxxhdpi.
 
-## 7. Defaults
+## 7. Release & Distribution Pipeline
+
+Installable APKs are published on [GitHub Releases](https://github.com/PaulDaviesC/blank-screen/releases/latest). Pushing a `v*` tag, or running the **Release** workflow with a version such as `v0.1.0`, starts `.github/workflows/release.yml`.
+
+The workflow runs JVM unit tests, derives `versionName` from the tag (`v0.1.0` → `0.1.0`) and a monotonic `versionCode` from SemVer (`MAJOR*10000 + MINOR*100 + PATCH`), then builds the APK. `RELEASE_VERSION_NAME` and `RELEASE_VERSION_CODE` override those values in Gradle.
+
+Release builds enable R8 minification and resource shrinking. Signing credentials come from `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`, or from the matching `blankscreen.*` Gradle properties, so the same keystore works on a laptop and in GitHub Actions. The `release` signing config is applied only when all four values are present and the keystore file exists.
+
+If the four GitHub secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are configured, the workflow publishes `blank-screen-<tag>-release.apk`. Otherwise it publishes a debug-signed `blank-screen-<tag>-debug.apk` and notes that in the release body. Each release also attaches `SHA256SUMS.txt`.
+
+GitHub Actions secrets cannot be downloaded after they are saved. Keep the `.jks` file and passwords in a password manager and a local backup so signed laptop builds can use the same key. `.jks` and `.keystore` files stay gitignored.
+
+Pull requests and pushes to `main` run `.github/workflows/ci.yml` (`testDebugUnitTest` and `assembleDebug`).
+
+## 8. Defaults
 - Focus Mode search minimum: fixed `2`
 - Phone & Camera: visible when a handler resolves
 - Favourites: visible by default, optional hide in Focus Mode
