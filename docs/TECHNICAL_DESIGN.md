@@ -34,7 +34,7 @@ flowchart TD
     Engine -->|Focus on| Note["FocusNotificationManager"]
 ```
 
-`MainActivity` is `singleTask` and `excludeFromRecents`. App loading runs on `Dispatchers.IO` in a `ViewModel` that exposes `StateFlow<List<AppEntry>>`. Blank Screen's own package is filtered out.
+`MainActivity` is `singleTask` and `excludeFromRecents`. App loading runs on `Dispatchers.IO` in `AppRepository`, which exposes `StateFlow<List<AppEntry>>`. `LauncherViewModel` exposes `StateFlow<LauncherUiState>`. Blank Screen's own package is filtered out.
 
 ## 3. Mode Behaviour & UI States
 
@@ -99,11 +99,13 @@ Time broadcasts (`TIME_TICK`, `TIME_CHANGED`, `TIMEZONE_CHANGED`, `DATE_CHANGED`
 - DataStore key `suppressed_until_epoch_millis`.
 - **Turn off for this session** sets suppression to `currentSessionEnd` and clears manual override.
 - **Resume Focus** clears suppression.
-- Editing or deleting a schedule clears suppression.
-- `FocusNotificationManager` posts a silent ongoing notification on channel `focus_mode_active` (`IMPORTANCE_LOW`) while Focus Mode is on and notifications are allowed.
-- Title: `Focus Mode active`. Text: `Active until <time>` or `Manual Focus Mode`.
+- Adding, editing, toggling, or deleting a schedule clears suppression.
+- `FocusNotificationManager` posts a silent ongoing notification on channel `focus_mode_active` (`IMPORTANCE_LOW`) when Blank Screen is active in Focus Mode and notifications are allowed.
+- Title: `Focus Mode active`. Text: `Manual Focus Mode` when the manual override is on, otherwise `Active until <time>`.
+- Scheduled notifications use `setTimeoutAfter` so they expire at `sessionEnd` even if Blank Screen is backgrounded. Manual Focus notifications do not time out.
+- The notification is not posted from a background service and does not wake the device when a schedule starts while the user is in another app.
 - Action **Turn off for this session** is handled by non-exported `FocusNotificationActionReceiver`.
-- Android 13+ requests `POST_NOTIFICATIONS` once. Denial does not crash or nag.
+- Android 13+ requests `POST_NOTIFICATIONS` once. Denial does not crash or nag. Settings can open the system notification screen if the permission was permanently denied.
 
 ## 6. Data Model, Persistence & Manifest
 

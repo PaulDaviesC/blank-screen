@@ -264,6 +264,19 @@ class ScheduleEngineTest {
     }
 
     @Test
+    fun currentSessionEndIsNullWhenOnlyManualFocusIsActive() {
+        val now = ZonedDateTime.of(LocalDateTime.of(2026, 12, 27, 12, 0), zone)
+        assertEquals(null, ScheduleEngine.currentSessionEnd(listOf(weekdayHours()), now))
+        val state = ScheduleEngine.evaluate(
+            schedules = listOf(weekdayHours()),
+            manualFocusOverride = true,
+            clock = clockAt(2026, 12, 27, 12, 0),
+        )
+        assertTrue(state.isFocusMode)
+        assertEquals(null, state.sessionEnd)
+    }
+
+    @Test
     fun blankNameSavesAsFocus() {
         val result = ScheduleEngine.validate(weekdayHours().copy(name = "   "))
         assertTrue(result is ScheduleValidation.Valid)

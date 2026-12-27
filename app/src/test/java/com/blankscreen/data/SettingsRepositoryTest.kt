@@ -123,6 +123,15 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun updateSchedulesClearsSuppression() = runBlocking {
+        withRepository { repository ->
+            repository.suppressFocusUntil(1_800_000_000_000L)
+            repository.updateSchedules { emptyList() }
+            assertEquals(null, repository.settings.first().suppressedUntilEpochMillis)
+        }
+    }
+
+    @Test
     fun turningManualFocusOnClearsSuppression() = runBlocking {
         withRepository { repository ->
             repository.suppressFocusUntil(1_800_000_000_000L)

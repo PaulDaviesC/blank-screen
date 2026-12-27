@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.provider.Settings
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -63,6 +64,8 @@ class MainActivity : ComponentActivity() {
     private var cachedSettings: LauncherSettings? = null
     private var lastFocusMode: Boolean? = null
     private var manualRoleRequest = false
+    private var manualNotificationRequest = false
+    private var notificationPromptInFlight = false
 
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -85,8 +88,13 @@ class MainActivity : ComponentActivity() {
         }
         notificationPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission(),
-        ) {
+        ) { granted ->
+            notificationPromptInFlight = false
             viewModel.markNotificationsPrompted()
+            if (manualNotificationRequest && !granted) {
+                openNotificationSettingsOrReport()
+            }
+            manualNotificationRequest = false
             syncFocusNotification()
         }
         val black = BlankBlack.toArgb()
@@ -124,6 +132,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState.collect { state ->
+                    if (!state.isReady) return@collect
                     val previous = lastFocusMode
                     lastFocusMode = state.isFocusMode
                     if (previous == true &&
@@ -163,7 +172,8 @@ class MainActivity : ComponentActivity() {
         viewModel.onResume()
         viewModel.refreshShortcuts()
         syncFocusNotification()
-        if (openedAsHome &&
+        if (viewModel.uiState.value.isReady &&
+            openedAsHome &&
             viewModel.uiState.value.screen == LauncherScreen.Home &&
             !viewModel.uiState.value.isFocusMode
         ) {
@@ -185,22 +195,36 @@ class MainActivity : ComponentActivity() {
 
     fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT < 33) return
+        if (notificationPromptInFlight) return
+        notificationPromptInFlight = true
+        manualNotificationRequest = true
         viewModel.markNotificationsPrompted()
         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun maybeRequestNotificationPermission(focusActive: Boolean, alreadyPrompted: Boolean) {
-        if (!focusActive || alreadyPrompted) return
+        if (!focusActive || alreadyPrompted || pendingFirstLaunchPrompt || notificationPromptInFlight) return
         if (Build.VERSION.SDK_INT < 33) return
         if (FocusNotificationManager.canPost(this)) {
             viewModel.markNotificationsPrompted()
             return
         }
-        requestNotificationPermission()
+        notificationPromptInFlight = true
+        viewModel.markNotificationsPrompted()
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun openNotificationSettingsOrReport() {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        if (!ShortcutIntents.startSafe(this, intent)) {
+            viewModel.reportStatus("Could not open notification settings")
+        }
     }
 
     private fun syncFocusNotification() {
         val state = viewModel.uiState.value
+        if (!state.isReady) return
         val focus = ScheduleEngine.evaluate(
             schedules = state.settings.schedules,
             manualFocusOverride = state.settings.manualFocusOverride,

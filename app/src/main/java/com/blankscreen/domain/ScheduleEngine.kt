@@ -42,11 +42,13 @@ object ScheduleEngine {
         }
     }
 
-    fun isScheduleActive(schedule: FocusSchedule, clock: Clock): Boolean {
+    fun isScheduleActive(schedule: FocusSchedule, clock: Clock): Boolean =
+        isScheduleActive(schedule, ZonedDateTime.now(clock))
+
+    fun isScheduleActive(schedule: FocusSchedule, now: ZonedDateTime): Boolean {
         if (!schedule.enabled) return false
         if (schedule.dayWindows.isEmpty()) return false
 
-        val now = ZonedDateTime.now(clock)
         val nowMinutes = now.hour * 60 + now.minute
         val today = now.dayOfWeek
         val yesterday = today.minus(1)
@@ -62,7 +64,10 @@ object ScheduleEngine {
     }
 
     fun activeSchedules(schedules: List<FocusSchedule>, clock: Clock): List<FocusSchedule> =
-        schedules.filter { isScheduleActive(it, clock) }
+        activeSchedules(schedules, ZonedDateTime.now(clock))
+
+    fun activeSchedules(schedules: List<FocusSchedule>, now: ZonedDateTime): List<FocusSchedule> =
+        schedules.filter { isScheduleActive(it, now) }
 
     fun currentSessionEnd(schedules: List<FocusSchedule>, now: ZonedDateTime): Instant? {
         return schedules
@@ -78,7 +83,7 @@ object ScheduleEngine {
         suppressedUntilEpochMillis: Long? = null,
     ): FocusState {
         val now = ZonedDateTime.now(clock)
-        val active = activeSchedules(schedules, clock)
+        val active = activeSchedules(schedules, now)
         val sessionEnd = currentSessionEnd(schedules, now)
         val suppressed = !manualFocusOverride &&
             suppressedUntilEpochMillis != null &&

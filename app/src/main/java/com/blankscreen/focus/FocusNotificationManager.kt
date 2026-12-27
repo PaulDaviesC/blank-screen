@@ -60,7 +60,7 @@ object FocusNotificationManager {
             return
         }
         val content = when {
-            manualFocus && focus.activeSchedules.isEmpty() -> "Manual Focus Mode"
+            manualFocus -> "Manual Focus Mode"
             focus.sessionEnd != null -> {
                 val end = ZonedDateTime.ofInstant(focus.sessionEnd, ZoneId.systemDefault())
                 "Active until ${TimeFormat.clock(end, TimeFormat.is24Hour(context), Locale.getDefault())}"
@@ -79,7 +79,7 @@ object FocusNotificationManager {
             Intent(context, FocusNotificationActionReceiver::class.java).setAction(ACTION_TURN_OFF),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_focus)
             .setContentTitle("Focus Mode active")
             .setContentText(content)
@@ -89,7 +89,11 @@ object FocusNotificationManager {
             .setContentIntent(open)
             .addAction(0, "Turn off for this session", turnOff)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .build()
+        if (!manualFocus && focus.sessionEnd != null) {
+            val timeout = (focus.sessionEnd.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1L)
+            builder.setTimeoutAfter(timeout)
+        }
+        val notification = builder.build()
         try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {

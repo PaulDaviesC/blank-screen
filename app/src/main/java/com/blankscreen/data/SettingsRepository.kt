@@ -64,6 +64,17 @@ class SettingsRepository(
         dataStore.edit { it[HAS_PROMPTED_NOTIFICATIONS] = prompted }
     }
 
+    suspend fun claimNotificationsPrompt(): Boolean {
+        var claimed = false
+        dataStore.edit { prefs ->
+            if (prefs[HAS_PROMPTED_NOTIFICATIONS] != true) {
+                prefs[HAS_PROMPTED_NOTIFICATIONS] = true
+                claimed = true
+            }
+        }
+        return claimed
+    }
+
     suspend fun setHideFavoritesInFocusMode(hide: Boolean) {
         dataStore.edit { it[HIDE_FAVORITES] = hide }
     }
