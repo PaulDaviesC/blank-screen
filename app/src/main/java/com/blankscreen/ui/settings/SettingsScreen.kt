@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blankscreen.data.FocusSchedule
 import com.blankscreen.data.LauncherSettings
+import com.blankscreen.domain.FallbackLauncherResolver
 import com.blankscreen.domain.SearchFilter
 import com.blankscreen.domain.ShortcutIntents
 import com.blankscreen.ui.LauncherUiState
@@ -49,6 +50,7 @@ fun SettingsScreen(
         state.apps.find { it.componentName == component }
     }
     var pickerQuery by remember { mutableStateOf("") }
+    val homeLaunchers = remember(context) { FallbackLauncherResolver.query(context) }
     val pickerApps = if (state.isFocusMode) {
         SearchFilter.filterFocusMode(
             apps = state.apps,
@@ -211,6 +213,35 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(28.dp))
+        SectionLabel("Home Launcher Outside Focus")
+        Text(
+            text = "When Focus Mode is off, Home can open another launcher. Open Blank Screen from that launcher's app list to reach Settings.",
+            color = BlankDim,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        HomeLauncherChoice(
+            label = "None (use Blank Screen)",
+            selected = state.settings.fallbackLauncherComponent == null,
+            onClick = { viewModel.setFallbackLauncherComponent(null) },
+        )
+        homeLaunchers.forEach { launcher ->
+            HomeLauncherChoice(
+                label = launcher.label,
+                selected = state.settings.fallbackLauncherComponent == launcher.componentName,
+                onClick = { viewModel.setFallbackLauncherComponent(launcher.componentName) },
+            )
+        }
+        if (homeLaunchers.isEmpty()) {
+            Text(
+                text = "No other Home launchers found.",
+                color = BlankMuted,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+
+        Spacer(Modifier.height(28.dp))
         Text(
             text = "Set as Default Launcher",
             color = BlankWhite,
@@ -222,6 +253,24 @@ fun SettingsScreen(
                 .padding(vertical = 12.dp),
         )
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun HomeLauncherChoice(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .plainClickable(onClick)
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, color = BlankWhite, fontSize = 16.sp)
+        Text(if (selected) "Selected" else "Select", color = BlankMuted, fontSize = 14.sp)
     }
 }
 

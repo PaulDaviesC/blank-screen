@@ -44,6 +44,7 @@ data class LauncherSettings(
     val favoriteComponents: List<String> = emptyList(),
     val hideFavoritesInFocusMode: Boolean = false,
     val hasPromptedDefaultHome: Boolean = false,
+    val fallbackLauncherComponent: String? = null,
 ) {
     companion object {
         const val DEFAULT_MIN_SEARCH_CHARS = 2

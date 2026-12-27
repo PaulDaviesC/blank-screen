@@ -53,6 +53,17 @@ class SettingsRepository(
         dataStore.edit { it[HAS_PROMPTED_DEFAULT_HOME] = prompted }
     }
 
+    suspend fun setFallbackLauncherComponent(componentName: String?) {
+        dataStore.edit { prefs ->
+            val cleaned = componentName?.trim().orEmpty()
+            if (cleaned.isEmpty()) {
+                prefs.remove(FALLBACK_LAUNCHER_COMPONENT)
+            } else {
+                prefs[FALLBACK_LAUNCHER_COMPONENT] = cleaned
+            }
+        }
+    }
+
     suspend fun updateFavorites(transform: (List<String>) -> List<String>) {
         dataStore.edit { prefs ->
             val current = SettingsJson.decodeFavorites(prefs[FAVORITES_JSON])
@@ -76,6 +87,7 @@ class SettingsRepository(
         val MIN_SEARCH_CHARS = intPreferencesKey("min_search_chars_in_focus")
         val HIDE_FAVORITES = booleanPreferencesKey("hide_favorites_in_focus_mode")
         val HAS_PROMPTED_DEFAULT_HOME = booleanPreferencesKey("has_prompted_default_home")
+        val FALLBACK_LAUNCHER_COMPONENT = stringPreferencesKey("fallback_launcher_component")
 
         fun Preferences.toSettings(): LauncherSettings = LauncherSettings(
             schedules = SettingsJson.decodeSchedules(this[SCHEDULES_JSON]),
@@ -86,6 +98,7 @@ class SettingsRepository(
             favoriteComponents = SettingsJson.decodeFavorites(this[FAVORITES_JSON]),
             hideFavoritesInFocusMode = this[HIDE_FAVORITES] ?: false,
             hasPromptedDefaultHome = this[HAS_PROMPTED_DEFAULT_HOME] ?: false,
+            fallbackLauncherComponent = this[FALLBACK_LAUNCHER_COMPONENT]?.trim()?.ifEmpty { null },
         )
     }
 }

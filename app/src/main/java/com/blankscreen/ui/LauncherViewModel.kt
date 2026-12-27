@@ -282,6 +282,10 @@ class LauncherViewModel @JvmOverloads constructor(
         persist { settingsRepository.setHideFavoritesInFocusMode(hide) }
     }
 
+    fun setFallbackLauncherComponent(componentName: String?) {
+        persist { settingsRepository.setFallbackLauncherComponent(componentName) }
+    }
+
     fun toggleSchedule(id: String) {
         persist {
             settingsRepository.updateSchedules { current ->

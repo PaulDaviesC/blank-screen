@@ -49,10 +49,11 @@ To return to another launcher later, open the system home settings again and pic
 - **Focus Mode:** the app list is hidden. Search results appear only after the configured number of characters (default 2). Schedules and the manual Focus Mode toggle live in Settings.
 - **Favourites:** pin, unpin, and reorder from Settings, including during Focus Mode after the search threshold is met.
 - **Home button / Back:** Home returns to the Blank Screen home surface. Back leaves Settings or the app list; Back on Home stays on the launcher.
+- **Home Launcher Outside Focus:** In Settings, pick another installed Home app. When Focus Mode is off, pressing Home opens that launcher. Open Blank Screen from the other launcher's app list to reach Settings. Choose **None (use Blank Screen)** to keep Blank Screen on Home at all times.
 
 ## Tests
 
-JVM unit tests cover the focus schedule engine (half-open windows, overnight wrap-around, Sunday-to-Monday carryover, overlaps, manual override, validation), diacritic-insensitive search, combining-mark queries, timezone-aware clocks, favourite pruning, mode transitions, and DataStore persistence including atomic updates, clamping, and corruption fallback:
+JVM unit tests cover the focus schedule engine (half-open windows, overnight wrap-around, Sunday-to-Monday carryover, overlaps, manual override, validation), diacritic-insensitive search, combining-mark queries, timezone-aware clocks, favourite pruning, mode transitions, Home routing, fallback launcher filtering, and DataStore persistence including atomic updates, clamping, and corruption fallback:
 
 ```bash
 ./gradlew testDebugUnitTest

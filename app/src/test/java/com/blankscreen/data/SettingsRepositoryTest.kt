@@ -86,8 +86,23 @@ class SettingsRepositoryTest {
             assertEquals(LauncherSettings.DEFAULT_MIN_SEARCH_CHARS, settings.minSearchCharsInFocus)
             assertTrue(!settings.manualFocusOverride)
             assertTrue(!settings.hasPromptedDefaultHome)
+            assertEquals(null, settings.fallbackLauncherComponent)
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun fallbackLauncherDefaultsNullAndPersistsExplicitChoice() = runBlocking {
+        withRepository { repository ->
+            assertEquals(null, repository.settings.first().fallbackLauncherComponent)
+            repository.setFallbackLauncherComponent("com.android.launcher/.Launcher")
+            assertEquals(
+                "com.android.launcher/.Launcher",
+                repository.settings.first().fallbackLauncherComponent,
+            )
+            repository.setFallbackLauncherComponent(null)
+            assertEquals(null, repository.settings.first().fallbackLauncherComponent)
         }
     }
 
