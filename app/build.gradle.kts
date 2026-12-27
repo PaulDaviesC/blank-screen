@@ -5,6 +5,36 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+fun envOrGradleProperty(envName: String, propertyName: String): String? {
+    val fromEnv = System.getenv(envName)?.trim().orEmpty()
+    if (fromEnv.isNotEmpty()) return fromEnv
+    val fromProperty = (findProperty(propertyName) as String?)?.trim().orEmpty()
+    return fromProperty.ifEmpty { null }
+}
+
+fun resolveKeystoreFile(path: String): File {
+    val candidate = File(path)
+    return if (candidate.isAbsolute) candidate else rootProject.file(path)
+}
+
+val releaseVersionName =
+    envOrGradleProperty("RELEASE_VERSION_NAME", "RELEASE_VERSION_NAME") ?: "1.0.0"
+val releaseVersionCode =
+    envOrGradleProperty("RELEASE_VERSION_CODE", "RELEASE_VERSION_CODE")?.toIntOrNull() ?: 1
+
+val releaseKeystorePath = envOrGradleProperty("ANDROID_KEYSTORE_PATH", "blankscreen.keystorePath")
+val releaseKeystorePassword =
+    envOrGradleProperty("ANDROID_KEYSTORE_PASSWORD", "blankscreen.keystorePassword")
+val releaseKeyAlias = envOrGradleProperty("ANDROID_KEY_ALIAS", "blankscreen.keyAlias")
+val releaseKeyPassword = envOrGradleProperty("ANDROID_KEY_PASSWORD", "blankscreen.keyPassword")
+val releaseKeystoreFile = releaseKeystorePath?.let(::resolveKeystoreFile)
+val hasReleaseSigning =
+    !releaseKeystorePath.isNullOrBlank() &&
+        !releaseKeystorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank() &&
+        releaseKeystoreFile?.isFile == true
+
 android {
     namespace = "com.blankscreen"
     compileSdk = 35
@@ -13,18 +43,33 @@ android {
         applicationId = "com.blankscreen"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
