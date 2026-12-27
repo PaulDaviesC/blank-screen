@@ -85,8 +85,18 @@ class SettingsRepositoryTest {
             assertEquals(emptyList<String>(), settings.favoriteComponents)
             assertEquals(LauncherSettings.DEFAULT_MIN_SEARCH_CHARS, settings.minSearchCharsInFocus)
             assertTrue(!settings.manualFocusOverride)
+            assertTrue(!settings.hasPromptedDefaultHome)
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun hasPromptedDefaultHomeDefaultsFalseAndPersistsTrue() = runBlocking {
+        withRepository { repository ->
+            assertTrue(!repository.settings.first().hasPromptedDefaultHome)
+            repository.setHasPromptedDefaultHome(true)
+            assertTrue(repository.settings.first().hasPromptedDefaultHome)
         }
     }
 

@@ -38,7 +38,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 3. Open **Blank Screen** from the current launcher (the sideload build includes `CATEGORY_LAUNCHER` so it can be started before it is the default home app).
-4. In Blank Screen, open **Settings** and tap **Set as Default Launcher**, or open the system home-app picker and choose Blank Screen.
+4. On Android 10+, the first launch asks once to set Blank Screen as the default Home app. If that prompt is cancelled, open **Settings** and tap **Set as Default Launcher**, or use the system home-app picker.
 5. Press the system Home button and confirm Blank Screen as the default.
 
 To return to another launcher later, open the system home settings again and pick a different home app.

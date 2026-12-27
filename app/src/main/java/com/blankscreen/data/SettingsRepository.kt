@@ -49,6 +49,10 @@ class SettingsRepository(
         dataStore.edit { it[HIDE_FAVORITES] = hide }
     }
 
+    suspend fun setHasPromptedDefaultHome(prompted: Boolean) {
+        dataStore.edit { it[HAS_PROMPTED_DEFAULT_HOME] = prompted }
+    }
+
     suspend fun updateFavorites(transform: (List<String>) -> List<String>) {
         dataStore.edit { prefs ->
             val current = SettingsJson.decodeFavorites(prefs[FAVORITES_JSON])
@@ -71,6 +75,7 @@ class SettingsRepository(
         val MANUAL_FOCUS = booleanPreferencesKey("manual_focus_override")
         val MIN_SEARCH_CHARS = intPreferencesKey("min_search_chars_in_focus")
         val HIDE_FAVORITES = booleanPreferencesKey("hide_favorites_in_focus_mode")
+        val HAS_PROMPTED_DEFAULT_HOME = booleanPreferencesKey("has_prompted_default_home")
 
         fun Preferences.toSettings(): LauncherSettings = LauncherSettings(
             schedules = SettingsJson.decodeSchedules(this[SCHEDULES_JSON]),
@@ -80,6 +85,7 @@ class SettingsRepository(
             ),
             favoriteComponents = SettingsJson.decodeFavorites(this[FAVORITES_JSON]),
             hideFavoritesInFocusMode = this[HIDE_FAVORITES] ?: false,
+            hasPromptedDefaultHome = this[HAS_PROMPTED_DEFAULT_HOME] ?: false,
         )
     }
 }

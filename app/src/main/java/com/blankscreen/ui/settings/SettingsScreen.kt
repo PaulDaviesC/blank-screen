@@ -217,7 +217,7 @@ fun SettingsScreen(
             fontSize = 16.sp,
             modifier = Modifier
                 .plainClickable {
-                    ShortcutIntents.startSafe(context, ShortcutIntents.homeSettingsIntent())
+                    ShortcutIntents.startSafe(context, ShortcutIntents.defaultLauncherIntent(context))
                 }
                 .padding(vertical = 12.dp),
         )

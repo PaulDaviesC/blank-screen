@@ -1,9 +1,11 @@
 package com.blankscreen.domain
 
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.MediaStore
 import android.provider.Settings
 
@@ -21,6 +23,25 @@ object ShortcutIntents {
     }
 
     fun homeSettingsIntent(): Intent = Intent(Settings.ACTION_HOME_SETTINGS)
+
+    fun defaultLauncherIntent(context: Context): Intent {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager != null) {
+                val available = roleManager.isRoleAvailable(RoleManager.ROLE_HOME)
+                val held = roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+                if (DefaultHomePrompt.shouldRequestRoleFromSettings(
+                        sdkInt = Build.VERSION.SDK_INT,
+                        roleAvailable = available,
+                        roleHeld = held,
+                    )
+                ) {
+                    return roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                }
+            }
+        }
+        return homeSettingsIntent()
+    }
 
     fun startPhone(context: Context): Boolean {
         val intent = phoneIntent(context.packageManager) ?: return false

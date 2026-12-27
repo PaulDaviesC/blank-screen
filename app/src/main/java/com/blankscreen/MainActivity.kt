@@ -1,5 +1,7 @@
 package com.blankscreen
 
+import android.app.role.RoleManager
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,18 +12,28 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.blankscreen.data.SettingsRepository
+import com.blankscreen.domain.DefaultHomePrompt
 import com.blankscreen.ui.BlankScreenRoot
 import com.blankscreen.ui.LauncherViewModel
 import com.blankscreen.ui.theme.BlankBlack
 import com.blankscreen.ui.theme.BlankScreenTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
+    private val settingsRepository by lazy { SettingsRepository(this) }
+
+    private lateinit var homeRoleLauncher: ActivityResultLauncher<Intent>
 
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -33,6 +45,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        homeRoleLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult(),
+        ) {
+            // The automatic prompt is one-shot; cancel or deny must not nag again.
+        }
         val black = BlankBlack.toArgb()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(black),
@@ -47,6 +64,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        maybePromptDefaultHome()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -71,6 +89,27 @@ class MainActivity : ComponentActivity() {
             viewModel.clearSearchAndHideIme()
         }
         super.onStop()
+    }
+
+    private fun maybePromptDefaultHome() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        lifecycleScope.launch {
+            val settings = settingsRepository.settings.first()
+            val roleManager = getSystemService(RoleManager::class.java) ?: return@launch
+            val shouldPrompt = DefaultHomePrompt.shouldPromptAutomatically(
+                sdkInt = Build.VERSION.SDK_INT,
+                hasPromptedDefaultHome = settings.hasPromptedDefaultHome,
+                roleAvailable = roleManager.isRoleAvailable(RoleManager.ROLE_HOME),
+                roleHeld = roleManager.isRoleHeld(RoleManager.ROLE_HOME),
+            )
+            if (!shouldPrompt) return@launch
+            settingsRepository.setHasPromptedDefaultHome(true)
+            try {
+                homeRoleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+            } catch (_: ActivityNotFoundException) {
+                // Keep the one-shot flag so a missing handler cannot loop the prompt.
+            }
+        }
     }
 
     private fun registerTimeReceiver() {
