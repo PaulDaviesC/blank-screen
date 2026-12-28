@@ -36,6 +36,7 @@ import com.blankscreen.domain.FastHandoff
 import com.blankscreen.domain.FastHandoffDecision
 import com.blankscreen.domain.HomeRoute
 import com.blankscreen.domain.HomeRouter
+import com.blankscreen.domain.LauncherUiPolicy
 import com.blankscreen.domain.ScheduleEngine
 import com.blankscreen.domain.ShortcutIntents
 import com.blankscreen.domain.SystemZoneClock
@@ -93,6 +94,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         initializeLauncherUi()
+        if (fastPathResolvedStay) {
+            showLauncherUi = true
+        }
         if (!restoredFromConfig && !fastPathResolvedStay) {
             handleLaunch(intent, promptIfNeeded = true)
         } else if (!restoredFromConfig && fastPathResolvedStay) {
@@ -230,7 +234,12 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(black),
             navigationBarStyle = SystemBarStyle.dark(black),
         )
-        showLauncherUi = restoredFromConfig || !openedAsHome || !fallbackConfigured()
+        showLauncherUi = LauncherUiPolicy.shouldShowLauncherUi(
+            restoredFromConfig = restoredFromConfig,
+            fastPathResolvedStay = fastPathResolvedStay,
+            openedAsHome = openedAsHome,
+            fallbackConfigured = fallbackConfigured(),
+        )
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             BlankScreenTheme {
@@ -302,6 +311,7 @@ class MainActivity : ComponentActivity() {
                     handedOff = true
                     showLauncherUi = false
                     finish()
+                    suppressCloseTransitionAfterFinish()
                     true
                 } else {
                     handoffCache.markFallbackAvailability(decision.componentName, available = false)
@@ -376,6 +386,11 @@ class MainActivity : ComponentActivity() {
             val fallback = validatedFallback(settings.fallbackLauncherComponent)
             if (fallback != null) {
                 handoffCache.markFallbackAvailability(fallback, available = true)
+            } else if (!settings.fallbackLauncherComponent.isNullOrBlank()) {
+                handoffCache.markFallbackAvailability(
+                    settings.fallbackLauncherComponent,
+                    available = false,
+                )
             }
             val decision = HomeRouter.decide(
                 isFocusMode = focus.isFocusMode,
@@ -391,6 +406,7 @@ class MainActivity : ComponentActivity() {
                     if (launchFallback(decision.componentName)) {
                         handedOff = true
                         finish()
+                        suppressCloseTransitionAfterFinish()
                     } else {
                         showLauncherUi = true
                     }
@@ -403,11 +419,24 @@ class MainActivity : ComponentActivity() {
     private suspend fun maybePromptDefaultHome(settings: LauncherSettings): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         val roleManager = getSystemService(RoleManager::class.java) ?: return false
+        val roleAvailable = roleManager.isRoleAvailable(RoleManager.ROLE_HOME)
+        val roleHeld = roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+        if (
+            DefaultHomePrompt.shouldRecordPromptWithoutShowing(
+                sdkInt = Build.VERSION.SDK_INT,
+                hasPromptedDefaultHome = settings.hasPromptedDefaultHome,
+                roleAvailable = roleAvailable,
+                roleHeld = roleHeld,
+            )
+        ) {
+            settingsRepository.setHasPromptedDefaultHome(true)
+            return false
+        }
         val shouldPrompt = DefaultHomePrompt.shouldPromptAutomatically(
             sdkInt = Build.VERSION.SDK_INT,
             hasPromptedDefaultHome = settings.hasPromptedDefaultHome,
-            roleAvailable = roleManager.isRoleAvailable(RoleManager.ROLE_HOME),
-            roleHeld = roleManager.isRoleHeld(RoleManager.ROLE_HOME),
+            roleAvailable = roleAvailable,
+            roleHeld = roleHeld,
         )
         if (!shouldPrompt) return false
         return try {
@@ -467,6 +496,12 @@ class MainActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             overridePendingTransition(0, 0)
         }
+    }
+
+    private fun suppressCloseTransitionAfterFinish() {
+        if (Build.VERSION.SDK_INT >= 34) return
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     private fun openHomeSettingsOrReport() {

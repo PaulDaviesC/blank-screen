@@ -70,6 +70,50 @@ class DefaultHomePromptTest {
     }
 
     @Test
+    fun recordsPromptWhenRoleAlreadyHeldAndFlagIsUnset() {
+        assertTrue(
+            DefaultHomePrompt.shouldRecordPromptWithoutShowing(
+                sdkInt = 35,
+                hasPromptedDefaultHome = false,
+                roleAvailable = true,
+                roleHeld = true,
+            ),
+        )
+        assertTrue(
+            DefaultHomePrompt.shouldRecordPromptWithoutShowing(
+                sdkInt = 35,
+                hasPromptedDefaultHome = false,
+                roleAvailable = false,
+                roleHeld = false,
+            ),
+        )
+        assertFalse(
+            DefaultHomePrompt.shouldRecordPromptWithoutShowing(
+                sdkInt = 35,
+                hasPromptedDefaultHome = true,
+                roleAvailable = true,
+                roleHeld = true,
+            ),
+        )
+        assertFalse(
+            DefaultHomePrompt.shouldRecordPromptWithoutShowing(
+                sdkInt = 35,
+                hasPromptedDefaultHome = false,
+                roleAvailable = true,
+                roleHeld = false,
+            ),
+        )
+        assertFalse(
+            DefaultHomePrompt.shouldRecordPromptWithoutShowing(
+                sdkInt = 28,
+                hasPromptedDefaultHome = false,
+                roleAvailable = true,
+                roleHeld = true,
+            ),
+        )
+    }
+
+    @Test
     fun settingsButtonMayRequestRoleAnyTimeUntilHeld() {
         assertTrue(
             DefaultHomePrompt.shouldRequestRoleFromSettings(

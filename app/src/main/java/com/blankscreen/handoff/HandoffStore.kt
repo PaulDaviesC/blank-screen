@@ -11,12 +11,15 @@ interface HandoffStore {
 class MemoryHandoffStore(
     initial: Map<String, String> = emptyMap(),
 ) : HandoffStore {
+    private val lock = Any()
     private var values: Map<String, String> = initial.toMap()
 
-    override fun load(): Map<String, String> = values
+    override fun load(): Map<String, String> = synchronized(lock) { values }
 
     override fun save(values: Map<String, String>) {
-        this.values = values.toMap()
+        synchronized(lock) {
+            this.values = values.toMap()
+        }
     }
 }
 
@@ -42,7 +45,7 @@ class SharedPreferencesHandoffStore(
     override fun save(values: Map<String, String>) {
         val editor = prefs.edit().clear()
         values.forEach { (key, value) -> editor.putString(key, value) }
-        editor.commit()
+        editor.apply()
     }
 
     companion object {

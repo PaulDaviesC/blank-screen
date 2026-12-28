@@ -10,6 +10,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,6 +37,22 @@ class FastHandoffTest {
             sdkInt = 35,
         )
         assertEquals(FastHandoffDecision.UseSlowPath, decision)
+    }
+
+    @Test
+    fun recordedDefaultHomePromptEnablesFastPathWhenRoleWasAlreadyHeld() {
+        val decision = decide(
+            snapshot = snapshot(hasPromptedDefaultHome = true),
+            clock = clockAt(2026, 12, 28, 20, 0),
+            sdkInt = 35,
+        )
+        assertEquals(FastHandoffDecision.ForwardToLauncher(fallbackComponent), decision)
+        assertFalse(
+            FastHandoff.needsDefaultHomePrompt(
+                snapshot(hasPromptedDefaultHome = true),
+                sdkInt = 35,
+            ),
+        )
     }
 
     @Test

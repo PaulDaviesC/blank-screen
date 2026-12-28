@@ -2,6 +2,7 @@ package com.blankscreen
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import com.blankscreen.data.SettingsRepository
 import com.blankscreen.handoff.HandoffCache
@@ -10,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class BlankScreenApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -27,22 +29,20 @@ class BlankScreenApp : Application() {
         }
     }
 
-    private fun validateFallback(cache: HandoffCache, fallback: String?) {
+    private suspend fun validateFallback(cache: HandoffCache, fallback: String?) {
         val component = fallback?.trim().orEmpty()
         if (component.isEmpty()) return
-        scope.launch(Dispatchers.IO) {
-            val available = isTargetAvailable(component)
-            cache.markFallbackAvailability(component, available)
-        }
+        val available = withContext(Dispatchers.IO) { isTargetAvailable(component) }
+        cache.markFallbackAvailability(component, available)
     }
 
     private fun isTargetAvailable(componentName: String): Boolean {
         val component = ComponentName.unflattenFromString(componentName) ?: return false
+        val homeIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .setComponent(component)
         return try {
-            packageManager.getActivityInfo(component, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
+            packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY) != null
         } catch (_: Exception) {
             true
         }

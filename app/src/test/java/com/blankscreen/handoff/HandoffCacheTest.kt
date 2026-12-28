@@ -177,15 +177,87 @@ class HandoffCacheTest {
     fun codecRejectsUnresolvedOrCorruptPayloads() {
         assertNull(HandoffSnapshotCodec.decode(emptyMap()))
         assertNull(HandoffSnapshotCodec.decode(mapOf(HandoffSnapshotCodec.KEY_RESOLVED to "false")))
-        val decoded = HandoffSnapshotCodec.decode(
-            mapOf(
-                HandoffSnapshotCodec.KEY_RESOLVED to "true",
-                HandoffSnapshotCodec.KEY_SCHEDULES_JSON to "not-json",
-                HandoffSnapshotCodec.KEY_FALLBACK to "com.android.launcher/.Launcher",
+        assertNull(
+            HandoffSnapshotCodec.decode(
+                mapOf(
+                    HandoffSnapshotCodec.KEY_RESOLVED to "true",
+                    HandoffSnapshotCodec.KEY_SCHEDULES_JSON to "not-json",
+                    HandoffSnapshotCodec.KEY_FALLBACK to "com.android.launcher/.Launcher",
+                ),
             ),
         )
-        assertEquals(emptyList<com.blankscreen.data.FocusSchedule>(), decoded?.schedules)
-        assertEquals("com.android.launcher/.Launcher", decoded?.resolvedFallbackComponent)
+    }
+
+    @Test
+    fun markingAvailabilityMatchesResolvedFallbackComponent() {
+        val cache = HandoffCache(MemoryHandoffStore())
+        cache.write(
+            LauncherSettings(
+                fallbackLauncherComponent = "com.android.launcher/.Launcher",
+                hasPromptedDefaultHome = true,
+            ),
+        )
+        cache.markFallbackAvailability("com.android.launcher/.Launcher", available = false)
+        assertFalse(cache.snapshot().fallbackAvailable)
+        cache.markFallbackAvailability(cache.snapshot().resolvedFallbackComponent, available = true)
+        assertTrue(cache.snapshot().fallbackAvailable)
+    }
+
+    @Test
+    fun concurrentWritesAndAvailabilityMarksKeepFocusState() {
+        val cache = HandoffCache(MemoryHandoffStore())
+        val fallback = "com.android.launcher/.Launcher"
+        cache.write(
+            LauncherSettings(
+                schedules = listOf(weekdayHours()),
+                fallbackLauncherComponent = fallback,
+                hasPromptedDefaultHome = true,
+            ),
+        )
+        val pause = 1_800_000_000_000L
+        val writer = Thread {
+            repeat(200) {
+                cache.write(
+                    LauncherSettings(
+                        schedules = listOf(weekdayHours()),
+                        fallbackLauncherComponent = fallback,
+                        suppressedUntilEpochMillis = pause,
+                        hasPromptedDefaultHome = true,
+                    ),
+                )
+            }
+        }
+        val marker = Thread {
+            repeat(200) { index ->
+                cache.markFallbackAvailability(fallback, available = index % 2 == 0)
+            }
+        }
+        writer.start()
+        marker.start()
+        writer.join()
+        marker.join()
+        val snapshot = cache.snapshot()
+        assertTrue(snapshot.resolved)
+        assertEquals(listOf(weekdayHours()), snapshot.schedules)
+        assertEquals(fallback, snapshot.fallbackLauncherComponent)
+        assertEquals(fallback, snapshot.resolvedFallbackComponent)
+        assertEquals(pause, snapshot.suppressedUntilEpochMillis)
+        assertTrue(snapshot.hasPromptedDefaultHome)
+    }
+
+    @Test
+    fun corruptSchedulesJsonLeavesCacheUnresolved() {
+        val store = MemoryHandoffStore(
+            mapOf(
+                HandoffSnapshotCodec.KEY_RESOLVED to "true",
+                HandoffSnapshotCodec.KEY_SCHEDULES_JSON to "{bad",
+                HandoffSnapshotCodec.KEY_FALLBACK to "com.android.launcher/.Launcher",
+                HandoffSnapshotCodec.KEY_HAS_PROMPTED_DEFAULT_HOME to "true",
+            ),
+        )
+        val snapshot = HandoffCache(store).snapshot()
+        assertFalse(snapshot.resolved)
+        assertNull(snapshot.fallbackLauncherComponent)
     }
 
     @Test

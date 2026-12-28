@@ -6,10 +6,58 @@ import com.blankscreen.data.LauncherSettings
 class HandoffCache(
     private val store: HandoffStore,
 ) {
+    private val lock = Any()
+
     @Volatile
     private var memory: HandoffSnapshot? = null
 
-    fun snapshot(): HandoffSnapshot {
+    fun snapshot(): HandoffSnapshot = synchronized(lock) { snapshotLocked() }
+
+    fun write(settings: LauncherSettings) {
+        synchronized(lock) {
+            persistLocked(
+                HandoffSnapshot.fromSettings(
+                    settings,
+                    previous = snapshotLocked().takeIf { it.resolved },
+                ),
+            )
+        }
+    }
+
+    fun markFallbackAvailability(componentName: String?, available: Boolean) {
+        synchronized(lock) {
+            val current = snapshotLocked()
+            if (!current.resolved) return
+            val fallback = current.fallbackLauncherComponent
+            val resolved = current.resolvedFallbackComponent
+            if (fallback.isNullOrBlank() && resolved.isNullOrBlank()) return
+            if (componentName != null &&
+                componentName != fallback &&
+                componentName != resolved
+            ) {
+                return
+            }
+            persistLocked(
+                current.copy(
+                    resolvedFallbackComponent = if (available) {
+                        fallback ?: resolved
+                    } else {
+                        current.resolvedFallbackComponent
+                    },
+                    fallbackAvailable = available,
+                ),
+            )
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            memory = HandoffSnapshot.UNRESOLVED
+            store.save(emptyMap())
+        }
+    }
+
+    private fun snapshotLocked(): HandoffSnapshot {
         memory?.let { return it }
         val decoded = HandoffSnapshotCodec.decode(store.load())
         val snapshot = decoded ?: HandoffSnapshot.UNRESOLVED
@@ -17,30 +65,7 @@ class HandoffCache(
         return snapshot
     }
 
-    fun write(settings: LauncherSettings) {
-        persist(HandoffSnapshot.fromSettings(settings, previous = snapshot().takeIf { it.resolved }))
-    }
-
-    fun markFallbackAvailability(componentName: String?, available: Boolean) {
-        val current = snapshot()
-        if (!current.resolved) return
-        val fallback = current.fallbackLauncherComponent
-        if (fallback.isNullOrBlank()) return
-        if (componentName != null && componentName != fallback) return
-        persist(
-            current.copy(
-                resolvedFallbackComponent = if (available) fallback else current.resolvedFallbackComponent,
-                fallbackAvailable = available,
-            ),
-        )
-    }
-
-    fun clear() {
-        memory = HandoffSnapshot.UNRESOLVED
-        store.save(emptyMap())
-    }
-
-    private fun persist(snapshot: HandoffSnapshot) {
+    private fun persistLocked(snapshot: HandoffSnapshot) {
         memory = snapshot
         store.save(HandoffSnapshotCodec.encode(snapshot))
     }

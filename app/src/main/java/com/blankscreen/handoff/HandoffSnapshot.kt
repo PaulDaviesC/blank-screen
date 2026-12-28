@@ -83,12 +83,13 @@ object HandoffSnapshotCodec {
 
     fun decode(values: Map<String, String>): HandoffSnapshot? {
         if (values[KEY_RESOLVED] != "true") return null
+        val schedules = SettingsJson.decodeSchedulesOrNull(values[KEY_SCHEDULES_JSON]) ?: return null
         val suppressed = values[KEY_SUPPRESSED_UNTIL]?.toLongOrNull()
         val fallback = values[KEY_FALLBACK]?.trim()?.ifEmpty { null }
         val resolvedFallback = values[KEY_RESOLVED_FALLBACK]?.trim()?.ifEmpty { null } ?: fallback
         return HandoffSnapshot(
             resolved = true,
-            schedules = SettingsJson.decodeSchedules(values[KEY_SCHEDULES_JSON]),
+            schedules = schedules,
             manualFocusOverride = values[KEY_MANUAL_FOCUS] == "true",
             suppressedUntilEpochMillis = suppressed,
             fallbackLauncherComponent = fallback,

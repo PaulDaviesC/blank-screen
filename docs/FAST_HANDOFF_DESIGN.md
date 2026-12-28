@@ -36,9 +36,9 @@ Disabling a `HOME` component alias while Focus Mode is off would make the system
 
 The cache stores schedule inputs, not a frozen `isFocusMode` boolean. Each Home press evaluates `ScheduleEngine` with the current clock, so schedule start/end and pause expiry stay correct without waiting for `TIME_TICK`.
 
-DataStore remains the source of truth. `SettingsRepository` write-through updates the mirror in the same edit that persists settings, including notification **Turn off for this session**. `BlankScreenApp` also collects DataStore on process start, hydrates the mirror, and checks the target activity with `PackageManager.getActivityInfo` off the Home path.
+DataStore remains the source of truth. `SettingsRepository` write-through updates the mirror in the same edit that persists settings, including notification **Turn off for this session**. `HandoffCache` serializes snapshot reads, writes, availability marks, and clears so a background validation cannot overwrite a newer Focus or pause value. SharedPreferences writes use `apply()` to avoid blocking the main thread. `BlankScreenApp` collects DataStore on process start, hydrates the mirror, and checks the target with `PackageManager.resolveActivity` for `ACTION_MAIN` + `CATEGORY_HOME` inside the same `collectLatest` block, so a newer settings emission cancels a stale validation.
 
-If the mirror has never been written (first launch after install or upgrade), routing uses the previous DataStore path once, then fills the cache.
+If the mirror has never been written (first launch after install or upgrade), routing uses the previous DataStore path once, then fills the cache. Corrupt `schedules_json` in the mirror is treated as unresolved so routing falls back to DataStore instead of assuming there are no schedules.
 
 ### Critical path
 
@@ -48,13 +48,13 @@ On a `CATEGORY_HOME` intent, `MainActivity` reads the cache before Compose setup
 2. Evaluate Focus Mode from cached schedules, override, pause, and the current clock.
 3. Ask `HomeRouter` whether to stay or forward.
 4. If forwarding, start the cached component immediately, suppress animations, and `finish()`. Skip `setContent` on a cold handoff.
-5. If staying, show Blank Screen without waiting for DataStore to make the stay/forward decision.
+5. If staying, show Blank Screen without waiting for DataStore to make the stay/forward decision. A Focus-mode stay keeps the launcher UI visible even when a fallback is configured; cold Home starts must not hide that UI.
 
-`PackageManager.queryIntentActivities` remains on the slow path and in Settings. The fast path uses the pre-resolved component. If `startActivity` fails, Blank Screen marks the target unavailable and falls back to the UI.
+`PackageManager.queryIntentActivities` remains on the slow path and in Settings. The fast path uses the pre-resolved component. If `startActivity` fails, or the slow path finds the saved component missing, Blank Screen marks the target unavailable and falls back to the UI.
 
 ### Transitions
 
-The fallback intent adds `FLAG_ACTIVITY_NO_ANIMATION` and `FLAG_ACTIVITY_RESET_TASK_IF_NEEDED`, and starts with `ActivityOptions.makeCustomAnimation(context, 0, 0)`. API 34+ calls `overrideActivityTransition` for open and close; older APIs call `overridePendingTransition(0, 0)`. The activity theme uses a zero-animation `windowAnimationStyle`. The window stays opaque black rather than translucent or `Theme.NoDisplay`.
+The fallback intent adds `FLAG_ACTIVITY_NO_ANIMATION` and `FLAG_ACTIVITY_RESET_TASK_IF_NEEDED`, and starts with `ActivityOptions.makeCustomAnimation(context, 0, 0)`. API 34+ calls `overrideActivityTransition` for open and close; older APIs call `overridePendingTransition(0, 0)` after `startActivity` and again after `finish()`. The activity theme uses a zero-animation `windowAnimationStyle`. The window stays opaque black.
 
 ## Why this stays consistent
 
@@ -65,7 +65,7 @@ The fallback intent adds `FLAG_ACTIVITY_NO_ANIMATION` and `FLAG_ACTIVITY_RESET_T
 | Schedule boundary | Re-evaluated from cached windows and the current clock |
 | Session pause / resume | `suppressedUntilEpochMillis` mirrored on write; expiry compared with now |
 | Fallback changed | Resolved component replaced; availability reset to true until proven otherwise |
-| Fallback activity missing | Background `getActivityInfo` or a failed `startActivity` marks it unavailable |
+| Fallback activity missing | Background `resolveActivity` for `CATEGORY_HOME`, a slow-path miss, or a failed `startActivity` marks it unavailable |
 | Fallback package uninstalled | Existing ViewModel uninstall handling still clears the DataStore choice, which write-through clears in the mirror |
 
 ## Edge cases
@@ -78,13 +78,15 @@ The fallback intent adds `FLAG_ACTIVITY_NO_ANIMATION` and `FLAG_ACTIVITY_RESET_T
 - **Manual Focus:** override still outranks pause and always stays in Blank Screen.
 - **Target uninstalled or component changed:** a failed launch shows Blank Screen. A later Settings query or uninstall cleanup can clear or replace the saved component.
 - **`CATEGORY_LAUNCHER`:** opening Blank Screen from another launcher's app list still shows Blank Screen.
-- **First-launch Home prompt:** Android 10+ still uses the slow path until `hasPromptedDefaultHome` is claimed, so the role prompt is not skipped.
-- **Android 14+ vs older transitions:** API 34+ uses `overrideActivityTransition`; API 26–33 uses `overridePendingTransition`.
+- **First-launch Home prompt:** Android 10+ still uses the slow path until `hasPromptedDefaultHome` is claimed, so the role prompt is not skipped. If the Home role is already held, or `ROLE_HOME` is unavailable, the slow path records `hasPromptedDefaultHome` without showing the prompt so later Home presses can use the fast path.
+- **Focus cold start with a fallback configured:** after a previous handoff `finish()`, the next Home press during Focus Mode cold-starts `MainActivity`. The stay decision keeps Blank Screen visible instead of leaving an empty black window.
+- **Corrupt handoff schedules:** unparseable mirrored `schedules_json` makes the cache unresolved and falls back to DataStore.
+- **Android 14+ vs older transitions:** API 34+ uses `overrideActivityTransition`; API 26–33 uses `overridePendingTransition`, including after `finish()`.
 - **Configuration change:** a restored activity does not immediately re-handoff from `onCreate`, matching the previous restore behaviour.
 
 ## Verification
 
-JVM tests cover cache round-trips, DataStore write-through, schedule boundaries, overnight windows, pause expiry, missing or self-package fallbacks, unresolved cache, and the first-launch prompt gate.
+JVM tests cover cache round-trips, DataStore write-through, cache thread-safety, corrupt schedule mirrors, the Focus stay UI rule, schedule boundaries, overnight windows, pause expiry, missing or self-package fallbacks, unresolved cache, and the first-launch prompt gate, including the already-held Home role case.
 
 ```bash
 ./gradlew testDebugUnitTest assembleDebug
