@@ -2,6 +2,8 @@
 
 A lightweight, offline Android home screen launcher. Every app is plain monochrome text — no logos, icons, badges, or widgets. During scheduled focus hours, the scrollable app list disappears so launching any app requires deliberately typing its name.
 
+Home handoff outside Focus Mode is specified in [FAST_HANDOFF_DESIGN.md](FAST_HANDOFF_DESIGN.md).
+
 ## 1. Overview & Scope
 
 | Property | Specification |
@@ -65,6 +67,8 @@ Search is case- and Latin-diacritic-insensitive via `Normalizer.Form.NFD`. Combi
 - Settings has an explicit **Home Launcher Outside Focus** picker. Default is `null` (no handoff).
 - `FallbackLauncherResolver` lists `ACTION_MAIN` + `CATEGORY_HOME` activities, excluding Blank Screen and `FallbackHome` stubs.
 - `HomeRouter.decide(...)` forwards only when Focus Mode is off, the intent is `CATEGORY_HOME`, a fallback component is selected, the first-launch role prompt is not pending, and the component is not Blank Screen itself.
+- Outside Focus Mode, Home uses a synchronous fast path: `HandoffCache` reads a SharedPreferences mirror of schedules, pause state, and the pre-resolved fallback component, then `MainActivity` starts that launcher before Compose or DataStore work. Details are in [FAST_HANDOFF_DESIGN.md](FAST_HANDOFF_DESIGN.md).
+- The `HOME` intent filter stays enabled. Disabling a Home alias would re-prompt for the default launcher whenever Focus Mode starts, ends, or is paused.
 - `CATEGORY_LAUNCHER` opens always show Blank Screen.
 - If the saved launcher is missing or launch fails, Blank Screen stays visible. A confirmed uninstall clears the saved choice.
 
@@ -134,6 +138,8 @@ data class LauncherSettings(
 Focus Mode search always uses the constant `2`. A legacy `min_search_chars_in_focus` preference is ignored.
 
 DataStore keys include `schedules_json`, `favorites_json`, `manual_focus_override`, `hide_favorites_in_focus_mode`, `has_prompted_default_home`, `fallback_launcher_component`, `suppressed_until_epoch_millis`, and `has_prompted_notifications`. Decode uses `ignoreUnknownKeys = true` and falls back to empty lists.
+
+Home routing also keeps a synchronous `blank_screen_handoff` SharedPreferences mirror of the Focus inputs and resolved fallback component. DataStore remains authoritative; every settings edit write-through updates the mirror.
 
 `<queries>` covers `CATEGORY_LAUNCHER`, `CATEGORY_HOME`, `ACTION_DIAL`, `STILL_IMAGE_CAMERA`, and `IMAGE_CAPTURE`.
 

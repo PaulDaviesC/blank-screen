@@ -3,6 +3,7 @@ package com.blankscreen.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -11,6 +12,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.blankscreen.handoff.HandoffCache
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -23,8 +25,12 @@ private val Context.launcherDataStore: DataStore<Preferences> by preferencesData
 
 class SettingsRepository(
     private val dataStore: DataStore<Preferences>,
+    private val handoffCache: HandoffCache? = null,
 ) {
-    constructor(context: Context) : this(context.applicationContext.launcherDataStore)
+    constructor(context: Context) : this(
+        context.applicationContext.launcherDataStore,
+        HandoffCache.get(context),
+    )
 
     val settings: Flow<LauncherSettings> = dataStore.data
         .catch { error ->
@@ -37,7 +43,7 @@ class SettingsRepository(
         .map { prefs -> prefs.toSettings() }
 
     suspend fun setManualFocusOverride(enabled: Boolean) {
-        dataStore.edit { prefs ->
+        editAndMirror { prefs ->
             prefs[MANUAL_FOCUS] = enabled
             if (enabled) {
                 prefs.remove(SUPPRESSED_UNTIL)
@@ -46,7 +52,7 @@ class SettingsRepository(
     }
 
     suspend fun suppressFocusUntil(epochMillis: Long?) {
-        dataStore.edit { prefs ->
+        editAndMirror { prefs ->
             prefs[MANUAL_FOCUS] = false
             if (epochMillis == null) {
                 prefs.remove(SUPPRESSED_UNTIL)
@@ -57,16 +63,16 @@ class SettingsRepository(
     }
 
     suspend fun clearFocusSuppression() {
-        dataStore.edit { it.remove(SUPPRESSED_UNTIL) }
+        editAndMirror { it.remove(SUPPRESSED_UNTIL) }
     }
 
     suspend fun setHasPromptedNotifications(prompted: Boolean) {
-        dataStore.edit { it[HAS_PROMPTED_NOTIFICATIONS] = prompted }
+        editAndMirror { it[HAS_PROMPTED_NOTIFICATIONS] = prompted }
     }
 
     suspend fun claimNotificationsPrompt(): Boolean {
         var claimed = false
-        dataStore.edit { prefs ->
+        editAndMirror { prefs ->
             if (prefs[HAS_PROMPTED_NOTIFICATIONS] != true) {
                 prefs[HAS_PROMPTED_NOTIFICATIONS] = true
                 claimed = true
@@ -76,16 +82,16 @@ class SettingsRepository(
     }
 
     suspend fun setHideFavoritesInFocusMode(hide: Boolean) {
-        dataStore.edit { it[HIDE_FAVORITES] = hide }
+        editAndMirror { it[HIDE_FAVORITES] = hide }
     }
 
     suspend fun setHasPromptedDefaultHome(prompted: Boolean) {
-        dataStore.edit { it[HAS_PROMPTED_DEFAULT_HOME] = prompted }
+        editAndMirror { it[HAS_PROMPTED_DEFAULT_HOME] = prompted }
     }
 
     suspend fun claimDefaultHomePrompt(): Boolean {
         var claimed = false
-        dataStore.edit { prefs ->
+        editAndMirror { prefs ->
             if (prefs[HAS_PROMPTED_DEFAULT_HOME] != true) {
                 prefs[HAS_PROMPTED_DEFAULT_HOME] = true
                 claimed = true
@@ -95,7 +101,7 @@ class SettingsRepository(
     }
 
     suspend fun setFallbackLauncherComponent(componentName: String?) {
-        dataStore.edit { prefs ->
+        editAndMirror { prefs ->
             val cleaned = componentName?.trim().orEmpty()
             if (cleaned.isEmpty()) {
                 prefs.remove(FALLBACK_LAUNCHER_COMPONENT)
@@ -106,7 +112,7 @@ class SettingsRepository(
     }
 
     suspend fun updateFavorites(transform: (List<String>) -> List<String>) {
-        dataStore.edit { prefs ->
+        editAndMirror { prefs ->
             val current = SettingsJson.decodeFavorites(prefs[FAVORITES_JSON])
             prefs[FAVORITES_JSON] = SettingsJson.encodeFavorites(
                 transform(current).map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
@@ -115,11 +121,20 @@ class SettingsRepository(
     }
 
     suspend fun updateSchedules(transform: (List<FocusSchedule>) -> List<FocusSchedule>) {
-        dataStore.edit { prefs ->
+        editAndMirror { prefs ->
             val current = SettingsJson.decodeSchedules(prefs[SCHEDULES_JSON])
             prefs[SCHEDULES_JSON] = SettingsJson.encodeSchedules(transform(current))
             prefs.remove(SUPPRESSED_UNTIL)
         }
+    }
+
+    private suspend fun editAndMirror(block: (MutablePreferences) -> Unit) {
+        var mirrored: LauncherSettings? = null
+        dataStore.edit { prefs ->
+            block(prefs)
+            mirrored = prefs.toSettings()
+        }
+        mirrored?.let { handoffCache?.write(it) }
     }
 
     companion object {

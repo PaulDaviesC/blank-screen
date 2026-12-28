@@ -2,7 +2,7 @@
 
 A lightweight, offline Android home screen launcher. Every app is plain monochrome text — no logos, icons, badges, or widgets. During scheduled focus hours the scrollable app list disappears, so opening an app means typing its name.
 
-Product requirements are in [docs/PRD.md](docs/PRD.md). Architecture and implementation details are in [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md).
+Product requirements are in [docs/PRD.md](docs/PRD.md). Architecture and implementation details are in [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md). Fast Home handoff outside Focus Mode is described in [docs/FAST_HANDOFF_DESIGN.md](docs/FAST_HANDOFF_DESIGN.md).
 
 ## Requirements
 
@@ -145,7 +145,7 @@ You can also open **Actions → Release → Run workflow** and enter `v0.1.0`. T
 
 ## Tests
 
-JVM unit tests cover the focus schedule engine (per-day windows, overnight wrap-around, session end, suppression), diacritic-insensitive search, DataStore persistence, Home routing, and favourite reordering:
+JVM unit tests cover the focus schedule engine (per-day windows, overnight wrap-around, session end, suppression), diacritic-insensitive search, DataStore persistence, Home routing, fast-handoff cache synchronization, and favourite reordering:
 
 ```bash
 ./gradlew testDebugUnitTest
