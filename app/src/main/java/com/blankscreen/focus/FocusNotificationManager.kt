@@ -23,7 +23,8 @@ import java.util.Locale
 object FocusNotificationManager {
     const val CHANNEL_ID = "focus_mode_active"
     const val NOTIFICATION_ID = 41
-    const val ACTION_TURN_OFF = "com.blankscreen.action.TURN_OFF_FOCUS_SESSION"
+    fun turnOffAction(packageName: String): String =
+        "$packageName.action.TURN_OFF_FOCUS_SESSION"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -76,7 +77,8 @@ object FocusNotificationManager {
         val turnOff = PendingIntent.getBroadcast(
             context,
             1,
-            Intent(context, FocusNotificationActionReceiver::class.java).setAction(ACTION_TURN_OFF),
+            Intent(context, FocusNotificationActionReceiver::class.java)
+                .setAction(turnOffAction(context.packageName)),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
