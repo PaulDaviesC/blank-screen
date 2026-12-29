@@ -141,17 +141,19 @@ The adaptive launcher icon uses 108dp vector foreground and background layers, p
 
 ## 7. Release & Distribution Pipeline
 
-Installable APKs are published on [GitHub Releases](https://github.com/PaulDaviesC/blank-screen/releases/latest). Pushing a `v*` tag, or running the **Release** workflow with a version such as `v0.1.0`, starts `.github/workflows/release.yml`.
+Signed APKs and Android App Bundles for `com.blankscreen` are published on [GitHub Releases](https://github.com/PaulDaviesC/blank-screen/releases/latest). Every push or merge to `main` starts `.github/workflows/release.yml`, except pushes that only change documentation (`docs/**` and `**/*.md`). The **Release Android app** workflow can also be run manually on `main`, with an optional custom version name.
 
-The workflow runs JVM unit tests, derives `versionName` from the tag (`v0.1.0` → `0.1.0`) and a monotonic `versionCode` from SemVer (`MAJOR*10000 + MINOR*100 + PATCH`), then builds the APK. `RELEASE_VERSION_NAME` and `RELEASE_VERSION_CODE` override those values in Gradle.
+The workflow checks for the four signing secrets, runs JVM unit tests, and derives versions from the workflow run number. The first release is `versionName` `1.0.1` with `versionCode` `2`; subsequent releases increase both values. `RELEASE_VERSION_NAME` and `RELEASE_VERSION_CODE` pass these values to Gradle.
 
-Release builds enable R8 minification and resource shrinking. Signing credentials come from `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`, or from the matching `blankscreen.*` Gradle properties, so the same keystore works on a laptop and in GitHub Actions. The `release` signing config is applied only when all four values are present and the keystore file exists.
+Release builds enable R8 minification and resource shrinking. Signing credentials come from `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`, or from the matching `blankscreen.*` Gradle properties, or from a local `keystore.properties` file, in that order. The same keystore therefore works on a laptop and in GitHub Actions.
 
-If the four GitHub secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are configured, the workflow publishes `blank-screen-<tag>-release.apk`. Otherwise it publishes a debug-signed `blank-screen-<tag>-debug.apk` and notes that in the release body. Each release also attaches `SHA256SUMS.txt`.
+If any of the four GitHub secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) is missing, the workflow fails. There is no debug fallback. Before publishing, the workflow verifies the APK and AAB signatures against the expected certificate fingerprint and checks the APK's package and version. Each release attaches `blank-screen-<tag>-release.apk`, `blank-screen-<tag>-release.aab`, and `SHA256SUMS.txt`.
 
-GitHub Actions secrets cannot be downloaded after they are saved. Keep the `.jks` file and passwords in a password manager and a local backup so signed laptop builds can use the same key. `.jks` and `.keystore` files stay gitignored.
+GitHub Actions secrets are write-only and are not a backup. Keep a separate backup of the `.jks` file and passwords. `.jks`, `.keystore`, and `keystore.properties` files are gitignored.
 
-Pull requests and pushes to `main` run `.github/workflows/ci.yml` (`testDebugUnitTest` and `assembleDebug`).
+Pull requests and pushes to `main` run `.github/workflows/ci.yml` (`testDebugUnitTest` and `assembleDebug`) without release signing secrets.
+
+See [release-process.md](release-process.md) for the complete documentation.
 
 ## 8. Defaults
 - Focus Mode search minimum: fixed `2`

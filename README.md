@@ -18,10 +18,10 @@ The merged debug manifest may include `com.blankscreen.DYNAMIC_RECEIVER_NOT_EXPO
 
 ## Download & Install
 
-Download the latest APK from [GitHub Releases](https://github.com/PaulDaviesC/blank-screen/releases/latest).
+Download the latest signed APK from [the latest GitHub Release](https://github.com/PaulDaviesC/blank-screen/releases/latest).
 
 1. Enable **Install unknown apps** for the browser or file manager you are using.
-2. Download `blank-screen-vX.Y.Z-release.apk` when a signed release is available. Until the repository signing secrets are configured, releases publish `blank-screen-vX.Y.Z-debug.apk` instead.
+2. Download `blank-screen-vX.Y.Z-release.apk`. All published releases are signed release builds of `com.blankscreen`.
 3. Open the APK and install it.
 4. Open **Blank Screen** from the current launcher (the sideload build includes `CATEGORY_LAUNCHER` so it can be started before it is the default home app).
 5. On Android 10+, the first launch asks once to set Blank Screen as the default Home app. If that prompt is cancelled, open **Settings** and tap **Set as Default Launcher**, or use the system home-app picker.
@@ -32,6 +32,8 @@ Each release also includes `SHA256SUMS.txt` so you can verify the APK:
 ```bash
 sha256sum -c SHA256SUMS.txt
 ```
+
+If you have an earlier debug-signed or differently signed Blank Screen, uninstall it once before installing the first release-signed APK. This resets local Focus schedules and settings. Later releases upgrade in place. See the [release process](docs/release-process.md#installing-and-upgrading) for details.
 
 To return to another launcher later, open the system home settings again and pick a different home app.
 
@@ -59,80 +61,9 @@ Release builds enable R8 minification and resource shrinking. `versionName` and 
 
 ## Cutting a Release & Signing Setup
 
-GitHub Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) when a `v*` tag is pushed, or when the **Release** workflow is started from the Actions tab with a version such as `v0.1.0`.
+Every push or merge to `main` automatically runs the unit tests and publishes a signed APK, AAB, and checksums through [`.github/workflows/release.yml`](.github/workflows/release.yml). Pushes that only change `docs/**` or Markdown files do not publish a release. You can also start **Release Android app** manually from the Actions tab. The workflow fails if the signing secrets are missing and never publishes a debug fallback.
 
-### Generate a local release keystore
-
-Create the keystore once and keep the `.jks` file plus its passwords in a password manager and a local backup. GitHub Actions secrets are write-only: after you save them, GitHub cannot show or download the keystore or passwords again. Laptop builds of the same signed APK need that local copy.
-
-```bash
-keytool -genkeypair -v \
-  -keystore blank-screen-release.jks \
-  -alias blank-screen \
-  -keyalg RSA \
-  -keysize 2048 \
-  -validity 10000 \
-  -storetype JKS
-```
-
-Use `-storetype JKS` if you want a key password that differs from the keystore password. Newer JDKs default to PKCS12, which requires those two passwords to match.
-
-Do not commit the `.jks` or `.keystore` file. Both patterns are ignored by git.
-
-Encode the keystore for GitHub:
-
-```bash
-base64 -w 0 blank-screen-release.jks
-```
-
-On macOS, use `base64 -i blank-screen-release.jks` instead.
-
-### GitHub repository secrets
-
-In the repository, open **Settings → Secrets and variables → Actions** and add:
-
-| Secret | Value |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | Base64 encoding of the `.jks` file |
-| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
-| `ANDROID_KEY_ALIAS` | Key alias, for example `blank-screen` |
-| `ANDROID_KEY_PASSWORD` | Key password |
-
-Until all four secrets exist, the release workflow still publishes an installable debug-signed APK and says so in the release notes.
-
-### Build a signed release on a laptop
-
-Use the same keystore locally. Export the environment variables, or put the matching Gradle properties in `~/.gradle/gradle.properties` (never in the repository):
-
-```properties
-blankscreen.keystorePath=/absolute/path/to/blank-screen-release.jks
-blankscreen.keystorePassword=...
-blankscreen.keyAlias=blank-screen
-blankscreen.keyPassword=...
-```
-
-Environment variables take precedence:
-
-```bash
-export ANDROID_KEYSTORE_PATH=/absolute/path/to/blank-screen-release.jks
-export ANDROID_KEYSTORE_PASSWORD=...
-export ANDROID_KEY_ALIAS=blank-screen
-export ANDROID_KEY_PASSWORD=...
-export RELEASE_VERSION_NAME=0.1.0
-export RELEASE_VERSION_CODE=100
-./gradlew assembleRelease
-```
-
-The signed APK is written to `app/build/outputs/apk/release/app-release.apk`. If any signing value is missing or the keystore file is absent, `assembleRelease` still succeeds and produces an unsigned APK so debug builds and CI checks keep working.
-
-### Tag and publish
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-You can also open **Actions → Release → Run workflow** and enter `v0.1.0`. The workflow stamps the APK with that version (`v0.1.0` becomes `versionName` `0.1.0` and `versionCode` `100`), attaches the APK and `SHA256SUMS.txt`, and publishes the GitHub Release.
+See [docs/release-process.md](docs/release-process.md) for the full release process, including versioning, signing and backup, signed laptop builds, verification, installation, and troubleshooting.
 
 ## Using the launcher
 
