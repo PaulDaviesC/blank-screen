@@ -20,3 +20,6 @@ gen/
 out/
 .navigation/
 *.log
+
+# Signing secrets - never commit
+keystore.properties

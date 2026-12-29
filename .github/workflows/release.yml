@@ -1,180 +1,255 @@
-name: Release
+name: Release Android app
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
   workflow_dispatch:
     inputs:
-      version:
-        description: "Release version tag, for example v0.1.0"
+      version_name:
+        description: "Optional version name (default: 1.0.<run number>)"
         required: false
         type: string
 
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Checkout
+      - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Set up JDK 17
+      - name: Require release signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required release signing secret: ${name}. Only signed release builds can be published."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Prepare Android SDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -d "$SDK/platforms/android-35" ] || [ ! -x "$SDK/build-tools/35.0.0/apksigner" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt2" ]; then
+            "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+          fi
+
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
 
-      - name: Derive version metadata
-        id: version
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          set -euo pipefail
-
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VERSION_TAG="${GITHUB_REF#refs/tags/}"
-          elif [[ -n "${INPUT_VERSION}" ]]; then
-            VERSION_TAG="${INPUT_VERSION}"
-          else
-            echo "Provide a version tag such as v0.1.0 when running this workflow manually."
-            exit 1
-          fi
-
-          if [[ "${VERSION_TAG}" != v* ]]; then
-            VERSION_TAG="v${VERSION_TAG}"
-          fi
-
-          VERSION_NAME="${VERSION_TAG#v}"
-          if [[ "${VERSION_NAME}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            VERSION_CODE=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
-          else
-            VERSION_CODE="${GITHUB_RUN_NUMBER}"
-          fi
-
-          if [[ "${VERSION_CODE}" -lt 1 ]]; then
-            VERSION_CODE=1
-          fi
-
-          echo "tag=${VERSION_TAG}" >> "${GITHUB_OUTPUT}"
-          echo "name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
-          echo "code=${VERSION_CODE}" >> "${GITHUB_OUTPUT}"
-          echo "Release ${VERSION_TAG} (versionName=${VERSION_NAME}, versionCode=${VERSION_CODE})"
-
-      - name: Check whether release signing secrets are configured
-        id: signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [[ -n "${ANDROID_KEYSTORE_BASE64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" && -n "${ANDROID_KEY_PASSWORD}" ]]; then
-            echo "configured=true" >> "${GITHUB_OUTPUT}"
-            echo "Release signing secrets are configured."
-          else
-            echo "configured=false" >> "${GITHUB_OUTPUT}"
-            echo "Release signing secrets are not fully configured; the debug APK will be published."
-          fi
-
-      - name: Decode release keystore
-        id: keystore
-        if: steps.signing.outputs.configured == 'true'
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
-          KEYSTORE_PATH="${RUNNER_TEMP}/blank-screen-release.jks"
-          echo "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_PATH}"
-          echo "path=${KEYSTORE_PATH}" >> "${GITHUB_OUTPUT}"
-
-      - name: Assemble signed release APK
-        if: steps.signing.outputs.configured == 'true'
-        env:
-          RELEASE_VERSION_NAME: ${{ steps.version.outputs.name }}
-          RELEASE_VERSION_CODE: ${{ steps.version.outputs.code }}
-          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease
-
-      - name: Assemble debug APK fallback
-        if: steps.signing.outputs.configured != 'true'
-        env:
-          RELEASE_VERSION_NAME: ${{ steps.version.outputs.name }}
-          RELEASE_VERSION_CODE: ${{ steps.version.outputs.code }}
-        run: ./gradlew assembleDebug
-
-      - name: Stage release artifacts
-        id: artifacts
-        env:
-          VERSION_TAG: ${{ steps.version.outputs.tag }}
-          SIGNING_CONFIGURED: ${{ steps.signing.outputs.configured }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-
-          if [[ "${SIGNING_CONFIGURED}" == "true" ]]; then
-            SOURCE_APK="app/build/outputs/apk/release/app-release.apk"
-            DEST_APK="dist/blank-screen-${VERSION_TAG}-release.apk"
-            SIGNING_NOTE="This APK is signed with the repository release keystore."
-          else
-            SOURCE_APK="app/build/outputs/apk/debug/app-debug.apk"
-            DEST_APK="dist/blank-screen-${VERSION_TAG}-debug.apk"
-            SIGNING_NOTE="This APK is **debug-signed** because the four repository signing secrets (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) are not configured yet. After those secrets are added, the next tagged release will publish a release-signed APK."
-          fi
-
-          if [[ ! -f "${SOURCE_APK}" ]]; then
-            echo "Expected APK was not produced: ${SOURCE_APK}"
-            ls -la app/build/outputs/apk/release app/build/outputs/apk/debug || true
-            exit 1
-          fi
-
-          cp "${SOURCE_APK}" "${DEST_APK}"
-          (
-            cd dist
-            sha256sum "$(basename "${DEST_APK}")" > SHA256SUMS.txt
-          )
-
-          echo "apk=${DEST_APK}" >> "${GITHUB_OUTPUT}"
-          {
-            echo "signing_note<<EOF"
-            echo "${SIGNING_NOTE}"
-            echo "EOF"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: ${{ steps.version.outputs.tag }}
-          generate_release_notes: true
-          body: |
-            Installable APK for Blank Screen ${{ steps.version.outputs.tag }}.
-
-            ${{ steps.artifacts.outputs.signing_note }}
-
-            Verify the download with `SHA256SUMS.txt`.
-          files: |
-            ${{ steps.artifacts.outputs.apk }}
-            dist/SHA256SUMS.txt
-          fail_on_unmatched_files: true
-
-      - name: Remove decoded keystore
+      - name: Summarize unit tests
         if: always()
-        env:
-          KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
         run: |
-          if [[ -n "${KEYSTORE_PATH}" ]]; then
-            rm -f "${KEYSTORE_PATH}"
-          fi
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          files = list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          totals = dict(tests=0, failures=0, errors=0, skipped=0)
+          for file in files:
+              root = ET.parse(file).getroot()
+              for key in totals:
+                  totals[key] += int(root.attrib.get(key, 0))
+          text = "Unit test results: " + ", ".join(f"{k}={v}" for k, v in totals.items())
+          print(text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(text + "\n")
+          PY
+
+      - name: Compute version
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run = int(os.environ["GITHUB_RUN_NUMBER"])
+
+          def pages(endpoint):
+              out = subprocess.check_output(
+                  ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/{endpoint}?per_page=100"],
+                  text=True,
+              )
+              return [item for page in json.loads(out) for item in page]
+
+          def parse(value):
+              if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
+                  return None
+              return tuple(int(part) for part in value.split("."))
+
+          releases = pages("releases")
+          known = {tag["name"] for tag in pages("tags")}
+          known.update(release["tag_name"] for release in releases)
+          versions = [(1, 0, 0)]
+          for tag in known:
+              parsed = parse(tag[1:] if tag.startswith("v") else tag)
+              if parsed:
+                  versions.append(parsed)
+          latest = max(versions)
+
+          codes = [1]
+          for release in releases:
+              match = re.search(r"<!-- blank-screen-version-code: ([0-9]+) -->", release.get("body") or "")
+              if match:
+                  codes.append(int(match.group(1)))
+          code = max(1 + run, max(codes) + 1)
+          if code > 2100000000:
+              sys.exit("::error::Android versionCode limit exceeded.")
+
+          custom = (os.environ.get("INPUT_VERSION_NAME") or "").strip()
+          if custom:
+              version = parse(custom)
+              if version is None:
+                  sys.exit("::error::Version name must be a numeric version such as 1.1.0, without a leading v.")
+              if version <= latest:
+                  sys.exit("::error::Custom version must be newer than " + ".".join(map(str, latest)) + ".")
+          else:
+              version = (1, 0, run)
+              if version <= latest:
+                  version = (latest[0], latest[1], latest[2] + 1)
+
+          name = ".".join(map(str, version))
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"VERSION_CODE={code}\nVERSION_NAME={name}\n")
+          print(f"Building Blank Screen {name} (versionCode {code})")
+          PY
+
+      - name: Decode signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/blank-screen-upload-keystore.jks"
+          chmod 600 "$RUNNER_TEMP/blank-screen-upload-keystore.jks"
+          test -s "$RUNNER_TEMP/blank-screen-upload-keystore.jks"
+
+      - name: Build signed release APK and AAB
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/blank-screen-upload-keystore.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RELEASE_VERSION_NAME: ${{ env.VERSION_NAME }}
+          RELEASE_VERSION_CODE: ${{ env.VERSION_CODE }}
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Rename and verify release artifacts
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          export BUILD_TOOLS="$SDK/build-tools/35.0.0"
+          OUT="$RUNNER_TEMP/release-artifacts"
+          mkdir -p "$OUT"
+          APK="$OUT/blank-screen-v${VERSION_NAME}-release.apk"
+          AAB="$OUT/blank-screen-v${VERSION_NAME}-release.aab"
+          mv app/build/outputs/apk/release/app-release.apk "$APK"
+          mv app/build/outputs/bundle/release/app-release.aab "$AAB"
+
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/apk-certs.txt"
+          cat "$RUNNER_TEMP/apk-certs.txt"
+          jarsigner -verify "$AAB" > "$RUNNER_TEMP/aab-verify.txt" 2>&1 || { tail -n 30 "$RUNNER_TEMP/aab-verify.txt"; exit 1; }
+          grep -q "jar verified." "$RUNNER_TEMP/aab-verify.txt"
+          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/aab-certs.txt"
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" > "$RUNNER_TEMP/apk-badging.txt"
+          sed -n '1p' "$RUNNER_TEMP/apk-badging.txt"
+
+          python3 - <<'PY'
+          import os, re, sys, zipfile
+          from pathlib import Path
+
+          expected = "cee886bcde43d52b0407f836c693495377fc15c40a2b243621a29f086ca7d88c"
+          temp = Path(os.environ["RUNNER_TEMP"])
+
+          def check(label, fingerprints):
+              normalized = [re.sub(r"[:\s]", "", x).lower() for x in fingerprints]
+              if not normalized or any(x != expected for x in normalized):
+                  sys.exit(f"::error::{label} signing certificate does not match the expected certificate.")
+              print(f"{label} signing certificate SHA-256 matches {expected}")
+
+          check("APK", re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", (temp / "apk-certs.txt").read_text()))
+          check("AAB", re.findall(r"SHA256:\s*([0-9a-fA-F:]+)", (temp / "aab-certs.txt").read_text()))
+
+          lines = (temp / "apk-badging.txt").read_text().splitlines()
+          if not lines or not lines[0].startswith("package: "):
+              sys.exit("::error::Could not read APK package metadata.")
+          actual = dict(re.findall(r"(\w+)='([^']*)'", lines[0]))
+          wanted = {
+              "name": "com.blankscreen",
+              "versionCode": os.environ["VERSION_CODE"],
+              "versionName": os.environ["VERSION_NAME"],
+          }
+          for key, value in wanted.items():
+              if actual.get(key) != value:
+                  sys.exit(f"::error::APK {key} is {actual.get(key)!r}; expected {value!r}.")
+          if "application-debuggable" in lines:
+              sys.exit("::error::Refusing to publish a debuggable APK.")
+          print("APK package and version verified.")
+          PY
+
+      - name: Create SHA-256 checksums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release-artifacts"
+          sha256sum "blank-screen-v${VERSION_NAME}-release.apk" "blank-screen-v${VERSION_NAME}-release.aab" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/release-artifacts"
+          gh release create "v${VERSION_NAME}" \
+            "$OUT/blank-screen-v${VERSION_NAME}-release.apk" \
+            "$OUT/blank-screen-v${VERSION_NAME}-release.aab" \
+            "$OUT/SHA256SUMS.txt" \
+            --title "Blank Screen v${VERSION_NAME}" \
+            --notes "Signed release for com.blankscreen, version ${VERSION_NAME} (versionCode ${VERSION_CODE}). <!-- blank-screen-version-code: ${VERSION_CODE} -->" \
+            --generate-notes \
+            --target "$GITHUB_SHA"
+
+      - name: Clean up signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/blank-screen-upload-keystore.jks"

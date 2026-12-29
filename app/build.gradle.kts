@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -17,16 +19,49 @@ fun resolveKeystoreFile(path: String): File {
     return if (candidate.isAbsolute) candidate else rootProject.file(path)
 }
 
+val explicitKeystoreProperties =
+    providers.gradleProperty("keystoreProperties").orNull?.takeIf { it.isNotBlank() }
+        ?: System.getenv("ANDROID_KEYSTORE_PROPERTIES")?.takeIf { it.isNotBlank() }
+
+val localKeystoreProps = Properties().apply {
+    val file = rootProject.file(explicitKeystoreProperties ?: "keystore.properties")
+    if (explicitKeystoreProperties != null && !file.isFile) {
+        throw GradleException("The specified signing properties file does not exist.")
+    }
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+
+fun signingValue(
+    envName: String,
+    propertyName: String,
+    fileName: String,
+    preserveWhitespace: Boolean = false,
+): String? {
+    envOrGradleProperty(envName, propertyName)?.let { return it }
+    val fromFile = localKeystoreProps.getProperty(fileName)
+        ?: localKeystoreProps.getProperty(propertyName)
+    if (fromFile.isNullOrBlank()) return null
+    return if (preserveWhitespace) fromFile else fromFile.trim()
+}
+
+fun releaseVersionCodeOverride(): Int {
+    val override = envOrGradleProperty("RELEASE_VERSION_CODE", "RELEASE_VERSION_CODE") ?: return 1
+    return override.toIntOrNull()?.takeIf { it in 1..2100000000 }
+        ?: throw GradleException("RELEASE_VERSION_CODE must be an integer between 1 and 2100000000.")
+}
+
 val releaseVersionName =
     envOrGradleProperty("RELEASE_VERSION_NAME", "RELEASE_VERSION_NAME") ?: "1.0.0"
-val releaseVersionCode =
-    envOrGradleProperty("RELEASE_VERSION_CODE", "RELEASE_VERSION_CODE")?.toIntOrNull() ?: 1
+val releaseVersionCode = releaseVersionCodeOverride()
 
-val releaseKeystorePath = envOrGradleProperty("ANDROID_KEYSTORE_PATH", "blankscreen.keystorePath")
+val releaseKeystorePath =
+    signingValue("ANDROID_KEYSTORE_PATH", "blankscreen.keystorePath", "storeFile")
 val releaseKeystorePassword =
-    envOrGradleProperty("ANDROID_KEYSTORE_PASSWORD", "blankscreen.keystorePassword")
-val releaseKeyAlias = envOrGradleProperty("ANDROID_KEY_ALIAS", "blankscreen.keyAlias")
-val releaseKeyPassword = envOrGradleProperty("ANDROID_KEY_PASSWORD", "blankscreen.keyPassword")
+    signingValue("ANDROID_KEYSTORE_PASSWORD", "blankscreen.keystorePassword", "storePassword", true)
+val releaseKeyAlias =
+    signingValue("ANDROID_KEY_ALIAS", "blankscreen.keyAlias", "keyAlias")
+val releaseKeyPassword =
+    signingValue("ANDROID_KEY_PASSWORD", "blankscreen.keyPassword", "keyPassword", true)
 val releaseKeystoreFile = releaseKeystorePath?.let(::resolveKeystoreFile)
 val hasReleaseSigning =
     !releaseKeystorePath.isNullOrBlank() &&
