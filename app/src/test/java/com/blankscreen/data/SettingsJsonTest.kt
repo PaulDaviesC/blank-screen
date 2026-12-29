@@ -3,6 +3,7 @@ package com.blankscreen.data
 import com.blankscreen.domain.ScheduleEngine
 import java.time.DayOfWeek
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -66,6 +67,15 @@ class SettingsJsonTest {
         assertEquals(emptyList<FocusSchedule>(), SettingsJson.decodeSchedules("{\"oops\":true}"))
         assertEquals(emptyList<FocusSchedule>(), SettingsJson.decodeSchedules(""))
         assertEquals(emptyList<FocusSchedule>(), SettingsJson.decodeSchedules(null))
+    }
+
+    @Test
+    fun corruptSchedulesDecodeOrNullReturnsNull() {
+        assertNull(SettingsJson.decodeSchedulesOrNull("{not-json"))
+        assertNull(SettingsJson.decodeSchedulesOrNull("{\"oops\":true}"))
+        assertEquals(emptyList<FocusSchedule>(), SettingsJson.decodeSchedulesOrNull(""))
+        assertEquals(emptyList<FocusSchedule>(), SettingsJson.decodeSchedulesOrNull(null))
+        assertEquals(emptyList<FocusSchedule>(), SettingsJson.decodeSchedulesOrNull("[]"))
     }
 
     @Test

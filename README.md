@@ -2,7 +2,7 @@
 
 A lightweight, offline Android home screen launcher. Every app is plain monochrome text — no logos, icons, badges, or widgets. During scheduled focus hours the scrollable app list disappears, so opening an app means typing its name.
 
-Product requirements are in [docs/PRD.md](docs/PRD.md). Architecture and implementation details are in [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md).
+Product requirements are in [docs/PRD.md](docs/PRD.md). Architecture and implementation details are in [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md). Fast Home handoff outside Focus Mode is described in [docs/FAST_HANDOFF_DESIGN.md](docs/FAST_HANDOFF_DESIGN.md).
 
 ## Requirements
 
@@ -14,7 +14,9 @@ Blank Screen does not declare `android.permission.INTERNET`. Settings stay on de
 
 On Android 13+, Blank Screen may request the optional `POST_NOTIFICATIONS` permission so it can show a persistent Focus Mode notification with **Turn off for this session**. If that permission is denied, the launcher still works.
 
-The merged debug manifest may include `com.blankscreen.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. That is an app-private signature permission added by AndroidX for `RECEIVER_NOT_EXPORTED` dynamic receivers. It is not a runtime or dangerous permission and does not grant network access.
+The merged debug manifest may include an app-private signature permission such as `com.blankscreen.debug.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. AndroidX adds that for `RECEIVER_NOT_EXPORTED` dynamic receivers. It is not a runtime or dangerous permission and does not grant network access.
+
+Debug builds use application id `com.blankscreen.debug` and the launcher label **Blank Screen (Debug)**, so they can be installed beside a production `com.blankscreen` release.
 
 ## Download & Install
 
@@ -57,6 +59,8 @@ Install a local debug build with:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+That debug APK installs as `com.blankscreen.debug` and does not replace a production `com.blankscreen` install.
+
 Release builds enable R8 minification and resource shrinking. `versionName` and `versionCode` default to `1.0.0` and `1`, and can be overridden with the `RELEASE_VERSION_NAME` and `RELEASE_VERSION_CODE` environment variables or Gradle properties.
 
 ## Cutting a Release & Signing Setup
@@ -76,7 +80,7 @@ See [docs/release-process.md](docs/release-process.md) for the full release proc
 
 ## Tests
 
-JVM unit tests cover the focus schedule engine (per-day windows, overnight wrap-around, session end, suppression), diacritic-insensitive search, DataStore persistence, Home routing, and favourite reordering:
+JVM unit tests cover the focus schedule engine (per-day windows, overnight wrap-around, session end, suppression), diacritic-insensitive search, DataStore persistence, Home routing, fast-handoff cache synchronization, and favourite reordering:
 
 ```bash
 ./gradlew testDebugUnitTest

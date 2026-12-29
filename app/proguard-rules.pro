@@ -31,6 +31,7 @@
 -keep class com.blankscreen.data.FocusScheduleDto { *; }
 
 # Android entry points declared in the manifest
+-keep class com.blankscreen.BlankScreenApp { *; }
 -keep class com.blankscreen.MainActivity { *; }
 -keep class com.blankscreen.focus.FocusNotificationActionReceiver { *; }
 

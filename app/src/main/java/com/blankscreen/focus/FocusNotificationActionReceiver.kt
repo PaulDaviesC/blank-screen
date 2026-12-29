@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 
 class FocusNotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != FocusNotificationManager.ACTION_TURN_OFF) return
+        if (intent?.action != FocusNotificationManager.turnOffAction(context.packageName)) return
         val pending = goAsync()
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {

@@ -26,4 +26,15 @@ object DefaultHomePrompt {
         if (roleHeld) return false
         return true
     }
+
+    fun shouldRecordPromptWithoutShowing(
+        sdkInt: Int,
+        hasPromptedDefaultHome: Boolean,
+        roleAvailable: Boolean,
+        roleHeld: Boolean,
+    ): Boolean {
+        if (sdkInt < ROLE_HOME_SDK) return false
+        if (hasPromptedDefaultHome) return false
+        return roleHeld || !roleAvailable
+    }
 }

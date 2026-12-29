@@ -28,12 +28,15 @@ object SettingsJson {
     fun encodeSchedules(schedules: List<FocusSchedule>): String =
         json.encodeToString(ListSerializer(FocusSchedule.serializer()), schedules)
 
-    fun decodeSchedules(raw: String?): List<FocusSchedule> {
+    fun decodeSchedules(raw: String?): List<FocusSchedule> =
+        decodeSchedulesOrNull(raw) ?: emptyList()
+
+    fun decodeSchedulesOrNull(raw: String?): List<FocusSchedule>? {
         if (raw.isNullOrBlank()) return emptyList()
         val decoded = try {
             json.decodeFromString(ListSerializer(FocusScheduleDto.serializer()), raw)
         } catch (_: Exception) {
-            return emptyList()
+            return null
         }
         val seenIds = mutableSetOf<String>()
         return decoded.mapNotNull { dto ->
